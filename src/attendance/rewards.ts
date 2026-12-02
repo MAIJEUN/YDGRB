@@ -12,7 +12,7 @@ import {
  *   순위      1위 1개 · 2위 0.75개 · … · 10위 0.1개 (11위부터는 없음)
  *   연속      5일 · 10일 · 15일 … 마다 조각 1개
  *   누적      10일 · 20일 · 30일 … 마다 조각 1개
- *   보호권    누적 73일 · 146일 … 마다 1개
+ *   보호권    연속 73일 · 146일 … 마다 1개
  *
  * 여기는 **무엇을 받는지 셈만** 한다. 조각은 [컴포넌트](../components/attendance.ts)가
  * 소원권 저장소로 넣고, 보호권은 [출헉 저장소](store.ts)가 출헉과 같은 트랜잭션에서 넣는다
@@ -20,7 +20,7 @@ import {
  */
 
 export interface RewardLine {
-  /** 왜 받는지 — 「3위」 · 「연속 5일」 · 「누적 10일」 · 「누적 73일」. 역사의 사유로도 쓴다. */
+  /** 왜 받는지 — 「3위」 · 「연속 5일」 · 「누적 10일」 · 「연속 73일」. 역사의 사유로도 쓴다. */
   readonly label: string;
   readonly item: "fragment" | "shield";
   readonly amount: number;
@@ -46,8 +46,8 @@ export function rewardsFor(
   if (record.total > 0 && record.total % TOTAL_REWARD_EVERY === 0) {
     lines.push({ label: `누적 ${record.total}일`, item: "fragment", amount: MILESTONE_FRAGMENTS });
   }
-  if (record.total > 0 && record.total % SHIELD_EVERY === 0) {
-    lines.push({ label: `누적 ${record.total}일`, item: "shield", amount: 1 });
+  if (record.streak > 0 && record.streak % SHIELD_EVERY === 0) {
+    lines.push({ label: `연속 ${record.streak}일`, item: "shield", amount: 1 });
   }
 
   return lines;
