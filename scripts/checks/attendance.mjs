@@ -132,16 +132,20 @@ assert("  └ 누적은 그대로 이어짐", broken.record.total === 10);
   assert("  └ 10일도", labels(12, 10, 11) === "연속 10일:fragment:1", labels(12, 10, 11));
   assert("  └ 4일은 없음", labels(12, 4, 7) === "", labels(12, 4, 7));
   assert("누적 10일마다 조각 1개", labels(12, 1, 20) === "누적 20일:fragment:1", labels(12, 1, 20));
-  assert("누적 73일마다 보호권", labels(12, 1, 73) === "누적 73일:shield:1", labels(12, 1, 73));
-  assert("  └ 146일도", labels(12, 1, 146) === "누적 146일:shield:1", labels(12, 1, 146));
+  assert("연속 73일마다 보호권", labels(12, 73, 81) === "연속 73일:shield:1", labels(12, 73, 81));
+  assert("  └ 146일도", labels(12, 146, 151) === "연속 146일:shield:1", labels(12, 146, 151));
+  assert("  └ 누적 73일은 없음", labels(12, 3, 73) === "", labels(12, 3, 73));
   assert("겹치면 다 받음", labels(1, 5, 10) === "1위:fragment:1,연속 5일:fragment:1,누적 10일:fragment:1", labels(1, 5, 10));
   assert("  └ 조각은 더해서 한 번에", fragmentsOf(rewardsFor(2, { streak: 5, total: 10 })) === 2.75);
-  assert("  └ 보호권은 조각에 안 섞임", fragmentsOf(rewardsFor(12, { streak: 1, total: 73 })) === 0);
+  assert("  └ 보호권은 조각에 안 섞임", fragmentsOf(rewardsFor(12, { streak: 73, total: 81 })) === 0);
 
   // 보호권은 출헉 기록에 바로 들어간다 — 연속을 따질 때 써야 하니까.
-  patch({ total: 72, streak: 1, lastDate: yesterday });
+  patch({ total: 80, streak: 72, lastDate: yesterday });
   const gained = await (await freshStore("shield-gain")).checkIn(G, A);
-  assert("누적 73일째에 보호권이 들어감", gained.ok && gained.shieldGained && gained.record.shields === 1, JSON.stringify(gained));
+  assert("연속 73일째에 보호권이 들어감", gained.ok && gained.shieldGained && gained.record.shields === 1, JSON.stringify(gained));
+  patch({ total: 72, streak: 1, lastDate: yesterday, shields: 0 });
+  const notGained = await (await freshStore("shield-total")).checkIn(G, A);
+  assert("  └ 누적 73일은 보호권 없음", notGained.ok && !notGained.shieldGained && notGained.record.shields === 0, JSON.stringify(notGained));
 }
 
 // ── 5-1. 보호권 ───────────────────────────────────────────

@@ -273,7 +273,7 @@ export type CheckInResult =
       readonly attenders: readonly string[];
       /** 이번에 쓴 보호권. 안 썼으면 null. */
       readonly shield: ShieldUse | null;
-      /** 이번에 보호권을 하나 받았는지 (누적이 73의 배수). */
+      /** 이번에 보호권을 하나 받았는지 (연속이 73의 배수). */
       readonly shieldGained: boolean;
     };
 
@@ -295,12 +295,13 @@ export async function checkIn(guildId: string, userId: string): Promise<CheckInR
     const shield = previous === undefined ? null : cover(guild, previous, today);
 
     const total = (previous?.total ?? 0) + 1;
-    const shieldGained = total % SHIELD_EVERY === 0;
+    const streak = (previous?.streak ?? 0) + 1;
+    const shieldGained = streak % SHIELD_EVERY === 0;
 
     const record: Required<AttendanceRecord> = {
       userId,
       total,
-      streak: (previous?.streak ?? 0) + 1,
+      streak,
       lastDate: today,
       keptDate: today,
       shields: (previous?.shields ?? 0) + (shieldGained ? 1 : 0),
