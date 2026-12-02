@@ -415,7 +415,24 @@ checkView(
 );
 checkView("출헉 — 덤", attendance.todayView(attendance.EMPTY_BOARD, user, "abcd1234"));
 checkView("출헉 — 이미 올림", attendance.alreadyView("[오늘의 출헉](https://x)", "abcd1234", user));
-checkView("출헉 — 성공", attendance.successView(record, "소원권 조각: 0개 → 1개", user));
+checkView(
+  "출헉 — 성공",
+  attendance.successView(
+    {
+      record: { ...record, keptDate: record.lastDate, shields: 1 },
+      rank: 2,
+      attenders: ["444444444444444444", withId.id],
+      rewards: [{ label: "2위", item: "fragment", amount: 0.75 }],
+      shield: null,
+    },
+    "소원권 조각: 0개 → 0.75개",
+    user,
+  ),
+);
+checkView(
+  "출헉 — 보호권 사용 DM",
+  attendance.shieldUsedView("서버", { userId: withId.id, used: 1, left: 0, streak: 4 }, user),
+);
 checkView("출헉 — 덤 성공", attendance.extraSuccessView(withId));
 
 // 서버·프로필 — 가짜 값으로 그려만 본다 (자세한 검사는 info-check).

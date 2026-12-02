@@ -3,22 +3,50 @@ import path from "node:path";
 
 import { JsonFile } from "../storage/json-file.js";
 import { dateKey, previousDateKey } from "../time.js";
+import { SHIELD_EVERY } from "./ids.js";
 
 /**
  * 출헉 기록. **서버별로** 따로 센다 (소원권과 같다).
  *
  * 날짜는 한국 날짜 문자열(`2026-07-27`)로 다룬다 — 하루에 한 번이라는 규칙도,
  * 연속 며칠째인지도 "며칠인가" 로만 판단하면 되고, 시각까지 볼 필요가 없다.
+ *
+ * ## 연속은 「출헉이 올라온 날」 로 센다
+ *
+ * 관리자가 하루 안 올렸다고 모두의 연속이 끊기면 안 된다 — 그날은 아무도 할 수 없었다.
+ * 그래서 출헉이 올라온 날을 `posted` 에 적어 두고, **올라왔는데 안 한 날**만 놓친 날로 본다.
+ * 이 기록을 시작하기 전(`trackedSince` 전)의 날은 알 길이 없으니 예전처럼 달력으로 센다.
+ *
+ * ## 보호권
+ *
+ * 놓친 날 하루를 메워 연속을 이어 준다. 사람이 쓰지 않는다 — 놓친 것이 드러나는 순간
+ * 알아서 쓴다. 드러나는 때는 둘이다.
+ *
+ *   · **다음 출헉이 올라올 때** — 어제 것을 놓친 사람을 훑어 쓴다 ([`setToday`](#setToday)).
+ *     그래야 본인이 다시 오기 전에 DM 으로 알릴 수 있다.
+ *   · **본인이 출헉할 때** — 그 사이 봇이 꺼져 있었다든지 해서 못 쓴 것이 남았으면 ([`checkIn`](#checkIn)).
+ *
+ * 놓친 날이 보호권보다 많으면 메울 수 없으니 **하나도 쓰지 않고** 연속을 끊는다.
  */
 
 export interface AttendanceRecord {
   userId: string;
-  /** 누적 출헉 일수. 소원권 조각은 이 수를 기준으로 준다. */
+  /** 누적 출헉 일수. 끊기지 않고 계속 쌓인다. */
   total: number;
-  /** 연속 일수. 하루라도 빠지면 1 부터 다시 센다. */
+  /** 연속 일수. 놓친 날을 보호권으로 못 메우면 끊긴다 (0 이 되고, 다음 출헉이 1일째다). */
   streak: number;
   /** 마지막으로 출헉한 날 (`2026-07-27`). */
   lastDate: string;
+  /** 가진 보호권 수. 예전 기록에는 없다. */
+  shields?: number;
+  /**
+   * 연속이 마지막으로 이어진 날 — 출헉했거나 보호권으로 메운 날.
+   *
+   * `lastDate` 와 따로 두는 이유: 보호권으로 메운 날은 출헉한 날이 아니다. 「이미 오늘
+   * 했는가」 는 `lastDate` 로, 「그 뒤로 놓친 날이 있는가」 는 이것으로 본다.
+   * 예전 기록에는 없다 — 없으면 `lastDate` 다.
+   */
+  keptDate?: string;
 }
 
 /** 오늘 올라와 있는 출헉. */
@@ -31,10 +59,10 @@ export interface TodayCheck {
   channelId: string;
   messageId: string | null;
   /**
-   * 오늘 출헉한 사람. **맞힌 차례 그대로** 쌓인다.
+   * 오늘 출헉한 사람. **맞힌 차례 그대로** 쌓인다 — 이 차례가 곧 순위다.
    *
    * `records` 에서 `lastDate` 로 골라내도 같은 사람들이 나오지만 **차례가 없다.**
-   * 먼저 온 사람이 위에 있어야 명단이 읽힌다. 날이 바뀌면 이 칸도 함께 새로 시작한다.
+   * 날이 바뀌면 이 칸도 함께 새로 시작한다.
    */
   attenders: string[];
 }
@@ -55,6 +83,10 @@ interface GuildAttendance {
   today: TodayCheck | null;
   records: Record<string, AttendanceRecord>;
   extras: Record<string, ExtraCheck>;
+  /** 출헉이 올라온 날들. 오름차순, 겹치지 않는다. */
+  posted: string[];
+  /** `posted` 를 적기 시작한 날. 그 전은 달력으로 센다. 아직 한 번도 안 올렸으면 null. */
+  trackedSince: string | null;
 }
 
 interface AttendanceData {
@@ -66,14 +98,94 @@ const file = new JsonFile<AttendanceData>(
   () => ({ guilds: {} }),
 );
 
-function guildOf(data: AttendanceData, guildId: string): GuildAttendance {
-  const guild = (data.guilds[guildId] ??= { today: null, records: {}, extras: {} });
+/**
+ * 거슬러 올라가 볼 최대 날 수. 이보다 오래 비웠으면 하나하나 세지 않고 끊긴 것으로 본다 —
+ * 보호권을 이만큼 모으려면 수십 년이 걸린다.
+ */
+const MAX_LOOKBACK_DAYS = 400;
 
-  // 예전 파일에는 extras 도, 명단도 없다.
+/** `posted` 에 남겨 두는 최대 날 수. 매일 올려도 몇 해치다. */
+const MAX_POSTED_DAYS = 1500;
+
+function guildOf(data: AttendanceData, guildId: string): GuildAttendance {
+  const guild = (data.guilds[guildId] ??= {
+    today: null,
+    records: {},
+    extras: {},
+    posted: [],
+    trackedSince: null,
+  });
+
+  // 예전 파일에는 extras 도, 명단도, 올라온 날도 없다.
   guild.extras ??= {};
+  guild.posted ??= [];
+  guild.trackedSince ??= null;
   if (guild.today !== null) guild.today.attenders ??= [];
 
   return guild;
+}
+
+/** 예전 기록의 빈칸을 채운다. 저장된 것을 그 자리에서 고친다. */
+function normalize(record: AttendanceRecord): Required<AttendanceRecord> {
+  record.shields ??= 0;
+  record.keptDate ??= record.lastDate;
+  return record as Required<AttendanceRecord>;
+}
+
+/**
+ * `from` 다음 날부터 `to` 전날까지 중 **했어야 하는데 안 한 날**. 최근 날이 앞에 온다.
+ *
+ * 출헉이 올라온 날만 센다. 기록을 시작하기 전의 날은 알 길이 없으니 전부 센다.
+ * 너무 오래 비웠으면 null — 하나하나 세지 않고 끊긴 것으로 본다.
+ */
+function missedDays(guild: GuildAttendance, from: string, to: string): string[] | null {
+  const posted = new Set(guild.posted);
+  const missed: string[] = [];
+
+  let day = previousDateKey(to);
+  for (let looked = 0; day > from; looked += 1) {
+    if (looked >= MAX_LOOKBACK_DAYS) return null;
+
+    const known = guild.trackedSince !== null && day >= guild.trackedSince;
+    if (!known || posted.has(day)) missed.push(day);
+
+    day = previousDateKey(day);
+  }
+
+  return missed;
+}
+
+/** 보호권을 쓴 일. 쓴 사람에게 DM 으로 알린다. */
+export interface ShieldUse {
+  readonly userId: string;
+  /** 이번에 쓴 수 — 놓친 날 수와 같다. */
+  readonly used: number;
+  /** 쓰고 남은 수. */
+  readonly left: number;
+  /** 이어진 연속 일수. */
+  readonly streak: number;
+}
+
+/**
+ * 놓친 날을 보호권으로 메운다. 모자라면 하나도 쓰지 않고 끊는다.
+ *
+ * 메웠으면 그 쓴 일을, 놓친 날이 없었거나 끊겼으면 null 을 돌려준다.
+ */
+function cover(guild: GuildAttendance, record: Required<AttendanceRecord>, today: string): ShieldUse | null {
+  if (record.streak === 0) return null;
+
+  const missed = missedDays(guild, record.keptDate, today);
+  if (missed !== null && missed.length === 0) return null;
+
+  if (missed === null || record.shields < missed.length) {
+    record.streak = 0;
+    return null;
+  }
+
+  record.shields -= missed.length;
+  record.keptDate = missed[0] ?? record.keptDate;
+
+  return { userId: record.userId, used: missed.length, left: record.shields, streak: record.streak };
 }
 
 // 날짜 계산은 [time.ts](../time.ts) 가 한다 — 「같은 날인가」를 화면 쪽도 쓰기 때문이다.
@@ -89,9 +201,33 @@ export async function getToday(guildId: string): Promise<TodayCheck | null> {
   return today !== null && today.date === dateKey() ? today : null;
 }
 
-export async function setToday(guildId: string, today: TodayCheck): Promise<void> {
-  await file.update((data) => {
-    guildOf(data, guildId).today = today;
+/**
+ * 오늘의 출헉을 올린다. **그날 처음 올리는 것이면** 지난번 출헉을 놓친 사람의 보호권을 쓴다.
+ *
+ * 쓴 보호권을 돌려준다 — 부르는 쪽이 DM 으로 알린다.
+ */
+export async function setToday(guildId: string, today: TodayCheck): Promise<ShieldUse[]> {
+  return file.update((data) => {
+    const guild = guildOf(data, guildId);
+    guild.today = today;
+
+    if (guild.posted.includes(today.date)) return [];
+
+    // 지난 날을 뒤늦게 적는 것은 날을 적기만 한다 — 그날을 기준으로 놓친 사람을 따지면 앞뒤가 꼬인다.
+    const latest = guild.posted.at(-1);
+    guild.posted.push(today.date);
+    guild.posted.sort();
+    if (guild.posted.length > MAX_POSTED_DAYS) guild.posted.splice(0, guild.posted.length - MAX_POSTED_DAYS);
+    guild.trackedSince ??= today.date;
+
+    if (latest !== undefined && latest > today.date) return [];
+
+    const uses: ShieldUse[] = [];
+    for (const record of Object.values(guild.records)) {
+      const use = cover(guild, normalize(record), today.date);
+      if (use !== null) uses.push(use);
+    }
+    return uses;
   });
 }
 
@@ -103,10 +239,22 @@ export async function attachMessage(guildId: string, messageId: string): Promise
   });
 }
 
-/** 출헉을 올리지 못했을 때 되돌린다. */
+/**
+ * 출헉을 올리지 못했을 때 되돌린다. 그날도 「올라온 날」 에서 뺀다 — 아무도 할 수 없었다.
+ *
+ * 그새 쓴 보호권은 돌려주지 않는다. 그것은 **지난** 출헉을 놓친 값이라 오늘 올리는 데
+ * 실패했다고 거짓이 되지 않는다.
+ */
 export async function clearToday(guildId: string): Promise<void> {
   await file.update((data) => {
-    guildOf(data, guildId).today = null;
+    const guild = guildOf(data, guildId);
+    const date = guild.today?.date;
+
+    guild.today = null;
+    if (date === undefined) return;
+
+    guild.posted = guild.posted.filter((day) => day !== date);
+    if (guild.trackedSince === date && guild.posted.length === 0) guild.trackedSince = null;
   });
 }
 
@@ -116,40 +264,69 @@ export async function clearToday(guildId: string): Promise<void> {
 
 export type CheckInResult =
   | { readonly ok: false; readonly reason: "already" }
-  | { readonly ok: true; readonly record: AttendanceRecord; readonly rewarded: boolean };
+  | {
+      readonly ok: true;
+      readonly record: Required<AttendanceRecord>;
+      /** 오늘 몇 번째인지 (1부터). 오늘의 출헉이 없으면 null. */
+      readonly rank: number | null;
+      /** 오늘 출헉한 사람 — 맞힌 차례 그대로, 이번 사람까지. */
+      readonly attenders: readonly string[];
+      /** 이번에 쓴 보호권. 안 썼으면 null. */
+      readonly shield: ShieldUse | null;
+      /** 이번에 보호권을 하나 받았는지 (누적이 73의 배수). */
+      readonly shieldGained: boolean;
+    };
 
 /**
  * 출헉을 기록한다. 이미 오늘 했으면 아무것도 바꾸지 않는다.
  *
  * 읽고-고치고-쓰기를 한 번의 `update` 안에서 하므로, 버튼을 연타해도 두 번 세지 않는다.
  */
-export async function checkIn(
-  guildId: string,
-  userId: string,
-  rewardEvery: number,
-): Promise<CheckInResult> {
+export async function checkIn(guildId: string, userId: string): Promise<CheckInResult> {
   return file.update((data) => {
     const guild = guildOf(data, guildId);
     const today = dateKey();
-    const previous = guild.records[userId];
+    const existing = guild.records[userId];
+    const previous = existing === undefined ? undefined : normalize(existing);
 
     if (previous?.lastDate === today) return { ok: false, reason: "already" } as const;
 
-    const record: AttendanceRecord = {
+    // 놓친 날이 남아 있으면 지금 메운다. 못 메우면 끊긴다 (streak 0).
+    const shield = previous === undefined ? null : cover(guild, previous, today);
+
+    const total = (previous?.total ?? 0) + 1;
+    const shieldGained = total % SHIELD_EVERY === 0;
+
+    const record: Required<AttendanceRecord> = {
       userId,
-      total: (previous?.total ?? 0) + 1,
-      // 어제 했으면 이어서, 아니면 처음부터.
-      streak: previous?.lastDate === previousDateKey(today) ? previous.streak + 1 : 1,
+      total,
+      streak: (previous?.streak ?? 0) + 1,
       lastDate: today,
+      keptDate: today,
+      shields: (previous?.shields ?? 0) + (shieldGained ? 1 : 0),
     };
 
     guild.records[userId] = record;
 
     // 명단에도 올린다. 한 트랜잭션 안이라 연타해도 두 번 오르지 않는다
     // (위에서 이미 오늘 한 사람은 돌려보냈다).
-    if (guild.today?.date === today) guild.today.attenders.push(userId);
+    let rank: number | null = null;
+    let attenders: string[] = [];
+    if (guild.today?.date === today) {
+      guild.today.attenders.push(userId);
+      rank = guild.today.attenders.length;
+      attenders = [...guild.today.attenders];
+    }
 
-    return { ok: true, record, rewarded: record.total % rewardEvery === 0 } as const;
+    return {
+      ok: true,
+      record: { ...record },
+      rank,
+      attenders,
+      // 메운 뒤의 연속은 오늘 것까지 더한 수로 알린다.
+      shield: shield === null ? null : { ...shield, streak: record.streak },
+      shieldGained,
+    } as const;
   });
 }
 
@@ -189,8 +366,12 @@ export async function getExtra(guildId: string, id: string): Promise<ExtraCheck 
 export async function getRecord(
   guildId: string,
   userId: string,
-): Promise<AttendanceRecord | undefined> {
-  return (await file.read()).guilds[guildId]?.records[userId];
+): Promise<Required<AttendanceRecord> | undefined> {
+  const record = (await file.read()).guilds[guildId]?.records[userId];
+  if (record === undefined) return undefined;
+
+  // 읽기만 하는 자리라 저장된 것을 고치지 않는다.
+  return { ...record, shields: record.shields ?? 0, keptDate: record.keptDate ?? record.lastDate };
 }
 
 /** 가장 많이 출헉한 사람. 같으면 먼저 그 수에 도달한 순서를 알 수 없으므로 id 순으로 고른다. */
