@@ -33,8 +33,26 @@ export const AGAIN_LABEL = "그래도 계속";
 /** 출헉 텍스트 길이 한계. 이미지 한 줄에 들어갈 만큼만 받는다. */
 export const MAX_TEXT_LENGTH = 24;
 
-/** 출헉일수가 이 수의 배수가 될 때마다 소원권 조각을 준다. */
-export const REWARD_EVERY = 4;
+/**
+ * 오늘 몇 번째로 했는지에 따른 소원권 조각. 1위부터 차례로, 10위 밖은 없다.
+ *
+ * 소수 조각은 서버의 [눈금](../wish/amount.ts)에 맞춰 들어간다 — 소수 한 자리 서버에서
+ * 0.75 는 0.8 이 된다. 그대로 주려면 소원권 설정에서 소수 두 자리로 둔다.
+ */
+export const RANK_REWARDS: readonly number[] = [1, 0.75, 0.5, 0.4, 0.4, 0.3, 0.3, 0.2, 0.2, 0.1];
 
-/** 한 번에 주는 소원권 조각 수. */
-export const REWARD_FRAGMENTS = 1;
+/** 연속 일수가 이 수의 배수가 될 때마다 조각을 하나 준다. */
+export const STREAK_REWARD_EVERY = 5;
+
+/** 누적 일수가 이 수의 배수가 될 때마다 조각을 하나 준다. */
+export const TOTAL_REWARD_EVERY = 10;
+
+/** 위 두 보상에서 한 번에 주는 조각 수. */
+export const MILESTONE_FRAGMENTS = 1;
+
+/**
+ * 누적 일수가 이 수의 배수가 될 때마다 **보호권**을 하나 준다 (73일 · 146일 · …).
+ *
+ * 보호권은 연속이 끊길 날 하루를 대신 메워 준다 — 쓰는 것은 [저장소](store.ts)가 알아서 한다.
+ */
+export const SHIELD_EVERY = 73;

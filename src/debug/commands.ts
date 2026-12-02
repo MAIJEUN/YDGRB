@@ -177,7 +177,7 @@ async function effectsOf(guild: Guild, userId: string): Promise<string> {
   }
 
   if (attendance !== undefined) {
-    found.push(`출헉 — 누적 **${attendance.total}일** · 연속 **${attendance.streak}일**`);
+    found.push(`출헉 — 누적 **${attendance.total}일** · 연속 **${attendance.streak}일** · 보호권 **${attendance.shields}개**`);
   }
   found.push(`소원권 **${balance.tickets}장** · 조각 **${balance.fragments}개**`);
 

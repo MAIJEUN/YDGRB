@@ -1,4 +1,4 @@
-// /출헉체흐 검증 — 커맨드 · 저장소 · 연속일수 · 보상 · 이미지 · 화면.
+// /출헉체흐 검증 — 커맨드 · 저장소 · 연속일수 · 보상 · 보호권 · 이미지 · 화면.
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,18 +69,17 @@ await store.clearToday(G);
 assert("치우면 사라짐", (await store.getToday(G)) === null);
 
 console.log("\n=== 4. 출헉 기록 ===");
-const REWARD_EVERY = 4;
-
-const first = await store.checkIn(G, A, REWARD_EVERY);
+const first = await store.checkIn(G, A);
 assert("첫 출헉", first.ok && first.record.total === 1 && first.record.streak === 1, JSON.stringify(first));
-assert("  └ 1일째는 보상 없음", first.rewarded === false);
+assert("  └ 보호권은 0개로 시작", first.record.shields === 0);
+assert("  └ 오늘의 출헉이 없으면 순위도 없음", first.rank === null);
 
-const again = await store.checkIn(G, A, REWARD_EVERY);
+const again = await store.checkIn(G, A);
 assert("같은 날 두 번은 거부", again.ok === false && again.reason === "already");
 assert("  └ 수가 늘지 않음", (await store.getRecord(G, A)).total === 1);
 
 // 연타해도 한 번만 세는지 — 동시에 눌러 본다.
-const burst = await Promise.all([store.checkIn(G, B, REWARD_EVERY), store.checkIn(G, B, REWARD_EVERY)]);
+const burst = await Promise.all([store.checkIn(G, B), store.checkIn(G, B)]);
 assert("연타해도 한 번만", burst.filter((r) => r.ok).length === 1, JSON.stringify(burst));
 assert("  └ 기록은 1일", (await store.getRecord(G, B)).total === 1);
 
@@ -102,24 +101,134 @@ async function freshStore(tag) {
 }
 
 patch({ total: 2, streak: 2, lastDate: yesterday });
-const continued = await (await freshStore("a")).checkIn(G, A, REWARD_EVERY);
+const continued = await (await freshStore("a")).checkIn(G, A);
 assert("어제 했으면 이어짐", continued.ok && continued.record.streak === 3, JSON.stringify(continued));
 assert("  └ 누적도 늘어남", continued.record.total === 3);
 
 patch({ total: 9, streak: 5, lastDate: "2020-01-01" });
-const broken = await (await freshStore("b")).checkIn(G, A, REWARD_EVERY);
+const broken = await (await freshStore("b")).checkIn(G, A);
 assert("빠졌으면 1부터 다시", broken.ok && broken.record.streak === 1, JSON.stringify(broken));
 assert("  └ 누적은 그대로 이어짐", broken.record.total === 10);
 
-// 4의 배수마다 보상.
-for (const [before, expected] of [[3, true], [4, false], [7, true], [11, true], [12, false]]) {
-  patch({ total: before, streak: 1, lastDate: yesterday });
-  const result = await (await freshStore(`r${before}`)).checkIn(G, A, REWARD_EVERY);
+{
+  const { rewardsFor, fragmentsOf, rankReward } = await import(`${DIST}/attendance/rewards.js`);
+  const ids = await import(`${DIST}/attendance/ids.js`);
+
   assert(
-    `${before}일 → ${before + 1}일: 보상 ${expected ? "있음" : "없음"}`,
-    result.ok && result.rewarded === expected,
-    JSON.stringify(result),
+    "순위 보상 1위~10위",
+    JSON.stringify(ids.RANK_REWARDS) === JSON.stringify([1, 0.75, 0.5, 0.4, 0.4, 0.3, 0.3, 0.2, 0.2, 0.1]),
+    JSON.stringify(ids.RANK_REWARDS),
   );
+  assert("  └ 1위 1개", rankReward(1) === 1);
+  assert("  └ 2위 0.75개", rankReward(2) === 0.75);
+  assert("  └ 10위 0.1개", rankReward(10) === 0.1);
+  assert("  └ 11위부터는 없음", rankReward(11) === 0);
+  assert("  └ 순위가 없으면 없음", rankReward(null) === 0);
+
+  const labels = (rank, streak, total) => rewardsFor(rank, { streak, total }).map((l) => `${l.label}:${l.item}:${l.amount}`).join(",");
+
+  assert("평범한 날은 순위 보상만", labels(3, 2, 7) === "3위:fragment:0.5", labels(3, 2, 7));
+  assert("연속 5일마다 조각 1개", labels(12, 5, 7) === "연속 5일:fragment:1", labels(12, 5, 7));
+  assert("  └ 10일도", labels(12, 10, 11) === "연속 10일:fragment:1", labels(12, 10, 11));
+  assert("  └ 4일은 없음", labels(12, 4, 7) === "", labels(12, 4, 7));
+  assert("누적 10일마다 조각 1개", labels(12, 1, 20) === "누적 20일:fragment:1", labels(12, 1, 20));
+  assert("누적 73일마다 보호권", labels(12, 1, 73) === "누적 73일:shield:1", labels(12, 1, 73));
+  assert("  └ 146일도", labels(12, 1, 146) === "누적 146일:shield:1", labels(12, 1, 146));
+  assert("겹치면 다 받음", labels(1, 5, 10) === "1위:fragment:1,연속 5일:fragment:1,누적 10일:fragment:1", labels(1, 5, 10));
+  assert("  └ 조각은 더해서 한 번에", fragmentsOf(rewardsFor(2, { streak: 5, total: 10 })) === 2.75);
+  assert("  └ 보호권은 조각에 안 섞임", fragmentsOf(rewardsFor(12, { streak: 1, total: 73 })) === 0);
+
+  // 보호권은 출헉 기록에 바로 들어간다 — 연속을 따질 때 써야 하니까.
+  patch({ total: 72, streak: 1, lastDate: yesterday });
+  const gained = await (await freshStore("shield-gain")).checkIn(G, A);
+  assert("누적 73일째에 보호권이 들어감", gained.ok && gained.shieldGained && gained.record.shields === 1, JSON.stringify(gained));
+}
+
+// ── 5-1. 보호권 ───────────────────────────────────────────
+//
+// 연속은 「출헉이 올라온 날」 로 센다. 올라왔는데 안 한 날을 보호권이 메운다.
+console.log("\n=== 5-1. 보호권 ===");
+{
+  const S = "888888888888888888";
+  const days = [];
+  for (let day = today, i = 0; i < 6; i += 1, day = store.previousDateKey(day)) days.unshift(day);
+  const [d5, d4, d3, d2, d1, d0] = days; // d0 이 오늘
+
+  const seed = (records, posted) => {
+    const data = JSON.parse(readFileSync(raw, "utf8"));
+    data.guilds[S] = {
+      today: null,
+      records: Object.fromEntries(records.map((r) => [r.userId, r])),
+      extras: {},
+      posted,
+      trackedSince: posted[0] ?? null,
+    };
+    writeFileSync(raw, JSON.stringify(data));
+  };
+  const post = (s) =>
+    s.setToday(S, { date: d0, text: "글", by: A, channelId: "c", messageId: "m", attenders: [] });
+  const recordOf = () => JSON.parse(readFileSync(raw, "utf8")).guilds[S].records[A];
+
+  // 어제 올라왔는데 안 했다 — 오늘 출헉이 올라오는 순간 보호권을 쓴다.
+  seed([{ userId: A, total: 30, streak: 7, lastDate: d2, shields: 2 }], [d2, d1]);
+  let s = await freshStore("sh1");
+  const uses = await post(s);
+  assert("놓친 날이 있으면 출헉을 올릴 때 씀", uses.length === 1 && uses[0].used === 1 && uses[0].left === 1, JSON.stringify(uses));
+  assert("  └ 연속은 그대로", recordOf().streak === 7 && recordOf().shields === 1, JSON.stringify(recordOf()));
+  assert("  └ 같은 날 또 올려도 두 번 안 씀", (await post(s)).length === 0);
+
+  const after = await s.checkIn(S, A);
+  assert("  └ 오늘 하면 이어짐", after.ok && after.record.streak === 8 && after.shield === null, JSON.stringify(after));
+  assert("  └ 누적은 하루만 늘어남", after.record.total === 31);
+
+  // 관리자가 안 올린 날은 놓친 날이 아니다.
+  seed([{ userId: A, total: 30, streak: 7, lastDate: d3, shields: 0 }], [d3]);
+  s = await freshStore("sh2");
+  assert("출헉이 안 올라온 날은 안 셈", (await post(s)).length === 0 && recordOf().streak === 7, JSON.stringify(recordOf()));
+  const kept = await s.checkIn(S, A);
+  assert("  └ 그대로 이어짐", kept.ok && kept.record.streak === 8, JSON.stringify(kept));
+
+  // 모자라면 하나도 안 쓰고 끊는다.
+  seed([{ userId: A, total: 30, streak: 7, lastDate: d4, shields: 1 }], [d4, d3, d2, d1]);
+  s = await freshStore("sh3");
+  assert("모자라면 안 씀", (await post(s)).length === 0, JSON.stringify(recordOf()));
+  assert("  └ 연속이 끊김", recordOf().streak === 0 && recordOf().shields === 1, JSON.stringify(recordOf()));
+  const restart = await s.checkIn(S, A);
+  assert("  └ 다음 출헉이 1일째", restart.ok && restart.record.streak === 1 && restart.record.shields === 1, JSON.stringify(restart));
+
+  // 여러 날 놓쳤어도 보호권이 넉넉하면 다 메운다.
+  seed([{ userId: A, total: 30, streak: 7, lastDate: d5, shields: 5 }], [d5, d4, d2, d1]);
+  s = await freshStore("sh4");
+  const many = await post(s);
+  assert("놓친 날만큼 씀", many[0]?.used === 3 && many[0]?.left === 2, JSON.stringify(many));
+
+  // 출헉을 올릴 때 못 쓴 것이 남아 있으면 — 본인이 출헉할 때 쓴다.
+  seed([{ userId: A, total: 30, streak: 7, lastDate: d2, shields: 1 }], [d2, d1]);
+  s = await freshStore("sh5");
+  const late = await s.checkIn(S, A);
+  assert("출헉할 때도 메움", late.ok && late.shield?.used === 1 && late.record.streak === 8, JSON.stringify(late));
+  assert("  └ 남은 수", late.record.shields === 0);
+
+  // 기록을 시작하기 전의 날은 달력으로 센다 — 예전과 같다.
+  seed([{ userId: A, total: 30, streak: 7, lastDate: d3 }], []);
+  s = await freshStore("sh6");
+  await post(s);
+  assert("예전 기록(보호권 칸 없음)은 0개로", recordOf().shields === 0, JSON.stringify(recordOf()));
+  assert("  └ 기록 전 날은 달력으로 — 끊김", recordOf().streak === 0, JSON.stringify(recordOf()));
+
+  // 순위는 맞힌 차례.
+  seed([], []);
+  s = await freshStore("rank");
+  await post(s);
+  const r1 = await s.checkIn(S, A);
+  const r2 = await s.checkIn(S, B);
+  assert("순위는 맞힌 차례", r1.rank === 1 && r2.rank === 2, `${r1.rank},${r2.rank}`);
+  assert("  └ 명단도 함께 돌려줌", r2.attenders.join() === `${A},${B}`);
+
+  // 못 올렸으면 그날도 올라온 날에서 뺀다.
+  await s.clearToday(S);
+  const back = JSON.parse(readFileSync(raw, "utf8")).guilds[S];
+  assert("못 올리면 그날을 뺌", !back.posted.includes(d0), JSON.stringify(back.posted));
 }
 
 console.log("\n=== 6. 제출많 ===");
@@ -166,12 +275,12 @@ console.log("\n=== 6-1. 명단 (저장소) ===");
     attenders: [],
   });
 
-  await store.checkIn(ROSTER, A, 4);
-  await store.checkIn(ROSTER, B, 4);
+  await store.checkIn(ROSTER, A);
+  await store.checkIn(ROSTER, B);
 
   assert("맞힌 차례로 쌓임", (await store.getToday(ROSTER))?.attenders.join() === `${A},${B}`);
 
-  await store.checkIn(ROSTER, A, 4);
+  await store.checkIn(ROSTER, A);
   assert("  └ 두 번 하려 해도 한 번만", (await store.getToday(ROSTER))?.attenders.join() === `${A},${B}`);
 }
 
@@ -216,18 +325,45 @@ assert("  └ 버튼이 있음", JSON.stringify(todayJson).includes("안녕난�
 assert("  └ 공개로 나감", todayView(EMPTY_BOARD, user).ephemeral === false);
 assert("제출많이 없으면 칸도 없음", !buildContainer(todayView(EMPTY_BOARD, user)).toJSON().components[0].content.includes("제출많"));
 
-const successJson = buildContainer(
-  successView({ userId: A, total: 4, streak: 4, lastDate: today }, "소원권 조각: 0개 → 1개", user),
-).toJSON();
+const summary = {
+  record: { userId: A, total: 10, streak: 5, lastDate: today, keptDate: today, shields: 1 },
+  rank: 2,
+  attenders: [B, A],
+  rewards: [
+    { label: "2위", item: "fragment", amount: 0.75 },
+    { label: "연속 5일", item: "fragment", amount: 1 },
+    { label: "누적 10일", item: "fragment", amount: 1 },
+  ],
+  shield: null,
+};
+const successJson = buildContainer(successView(summary, "소원권 조각: 0개 → 2.75개", user)).toJSON();
 const successBody = successJson.components[0].content;
 
 assert("성공은 초록", successJson.accent_color === 0x57f287);
-assert("  └ 문구", successBody.includes(`<@${A}> 출헉 성공! (연속 4일째)`), successBody);
-assert("  └ 조각 지급이 변동으로", successBody.includes("소원권 조각: 0개 → 1개"));
-assert(
-  "  └ 본인에게만 보임",
-  successView({ userId: A, total: 4, streak: 4, lastDate: today }, undefined, user).ephemeral !== false,
-);
+assert("  └ 문구에 순위", successBody.includes(`<@${A}> 출헉 성공! (오늘 **2위**)`), successBody);
+assert("  └ 연속", successBody.includes("**연속**\n**5일**"), successBody);
+assert("  └ 누적", successBody.includes("**누적**\n**10일**"), successBody);
+assert("  └ 보호권 수", successBody.includes("**보호권**\n**1개**"), successBody);
+assert("  └ 받은 것을 한 줄씩", successBody.includes("2위 — 조각 0.75개\n연속 5일 — 조각 1개\n누적 10일 — 조각 1개"), successBody);
+assert("  └ 1~10위가 다 보임", successBody.includes(`1위 · 1개 — <@${B}>`) && successBody.includes("10위 · 0.1개 — _비어 있음_"), successBody);
+assert("  └ 조각 지급이 변동으로", successBody.includes("소원권 조각: 0개 → 2.75개"));
+assert("  └ 본인에게만 보임", successView(summary, undefined, user).ephemeral !== false);
+
+{
+  const shielded = buildContainer(successView({ ...summary, rank: 14, rewards: [], shield: { userId: A, used: 1, left: 0, streak: 5 } }, undefined, user)).toJSON().components[0].content;
+  assert("10위 밖은 몇 번째로", shielded.includes("(오늘 14번째)"), shielded);
+  assert("  └ 받은 것이 없으면 칸도 없음", !shielded.includes("받은 것"), shielded);
+  assert("보호권을 썼으면 연속 칸에", shielded.includes("놓친 1일을 보호권으로 메움"), shielded);
+
+  const { shieldUsedView } = await import(`${DIST}/attendance/views.js`);
+  const dm = buildContainer(shieldUsedView("우리서버", { userId: A, used: 2, left: 1, streak: 9 }, user)).toJSON();
+  const dmBody = dm.components[0].content;
+  assert("보호권 DM", dmBody.startsWith("### 보호권 사용"), dmBody);
+  assert("  └ 어느 서버인지", dmBody.includes("**우리서버**"), dmBody);
+  assert("  └ 몇 개 썼는지", dmBody.includes("보호권 2개"), dmBody);
+  assert("  └ 남은 수", dmBody.includes("**남은 보호권**\n**1개**"), dmBody);
+  assert("  └ 파랑 (알림)", dm.accent_color === 0x5865f2);
+}
 
 // 덤 메시지 — 기록 안 된다는 것이 분명해야 한다.
 const extraJson = buildContainer(todayView(EMPTY_BOARD, user, "abcd1234")).toJSON();
@@ -253,45 +389,43 @@ assert("  └ 본인에게만 보임", extraSuccessView(user).ephemeral !== fals
 // 출헉 메시지 자체는 공개, 성공은 나만 보기.
 assert("오늘의 출헉은 공개", todayView(EMPTY_BOARD, user).ephemeral === false);
 
-// ── 8-1. 오늘 출헉한 사람 ──────────────────────────────────
+// ── 8-1. 오늘 순위 ─────────────────────────────────────────
 //
-// 성공 안내는 여전히 누른 사람에게만 간다. 대신 누가 했는지는 출헉 메시지 한 곳에 모인다.
-console.log("\n=== 8-1. 오늘 출헉한 사람 ===");
+// 1위부터 10위까지 자리를 전부 늘어놓는다. 빈자리도 보여야 「지금 하면 몇 개」 를 안다.
+console.log("\n=== 8-1. 오늘 순위 ===");
 {
   const withList = buildContainer(todayView({ top: null, attenders: [A, B] }, user)).toJSON();
   const listBody = withList.components[0].content;
 
-  assert("명단 칸이 붙음", listBody.includes("**오늘 출헉 (2명)**"), listBody);
-  assert("  └ 멘션으로", listBody.includes(`<@${A}> <@${B}>`), listBody);
+  assert("순위 칸이 붙음", listBody.includes("**오늘 순위 (2명)**"), listBody);
+  assert("  └ 1위부터 멘션으로", listBody.includes(`1위 · 1개 — <@${A}>\n2위 · 0.75개 — <@${B}>`), listBody);
+  assert("  └ 빈자리도 10위까지", listBody.includes("3위 · 0.5개 — _비어 있음_") && listBody.includes("10위 · 0.1개 — _비어 있음_"), listBody);
   assert("  └ 이름을 글자로 적지 않음", !listBody.includes("테스터"), listBody);
 
-  // 맞힌 차례 그대로. 뒤집으면 화면도 뒤집힌다.
   const flipped = buildContainer(todayView({ top: null, attenders: [B, A] }, user)).toJSON();
-  assert("차례를 지킴", flipped.components[0].content.includes(`<@${B}> <@${A}>`));
+  assert("차례를 지킴", flipped.components[0].content.includes(`1위 · 1개 — <@${B}>`));
 
-  assert(
-    "아무도 없으면 칸도 없음",
-    !buildContainer(todayView(EMPTY_BOARD, user)).toJSON().components[0].content.includes("오늘 출헉"),
-  );
+  const empty = buildContainer(todayView(EMPTY_BOARD, user)).toJSON().components[0].content;
+  assert("아무도 없어도 자리는 보임", empty.includes("**오늘 순위 (0명)**") && empty.includes("1위 · 1개 — _비어 있음_"), empty);
 
   const crowd = Array.from({ length: MAX_SHOWN_ATTENDERS + 7 }, (_, i) => String(500000000000000000 + i));
   const crowdBody = buildContainer(todayView({ top: null, attenders: crowd }, user)).toJSON().components[0].content;
 
-  assert("많으면 잘라서 적음", crowdBody.includes("외 7명"), crowdBody.slice(0, 200));
+  assert("10위 밖은 한 줄로", crowdBody.includes("11위부터 — "), crowdBody.slice(0, 400));
+  assert("  └ 많으면 잘라서 적음", crowdBody.includes("외 7명"), crowdBody.slice(-200));
   assert(
     `  └ 늘어놓는 것은 ${MAX_SHOWN_ATTENDERS}명까지`,
     (crowdBody.match(/<@\d+>/gu) ?? []).length === MAX_SHOWN_ATTENDERS,
     String((crowdBody.match(/<@\d+>/gu) ?? []).length),
   );
-  assert("  └ 전체 인원은 그대로 셈", crowdBody.includes(`오늘 출헉 (${crowd.length}명)`), crowdBody.slice(0, 120));
+  assert("  └ 전체 인원은 그대로 셈", crowdBody.includes(`오늘 순위 (${crowd.length}명)`), crowdBody.slice(0, 120));
 
-  // 명단이 먼저, 여태까지의 기록이 그다음.
   const both = buildContainer(todayView({ top: board, attenders: [A] }, user)).toJSON().components[0].content;
-  assert("명단이 제출많보다 먼저", both.indexOf("오늘 출헉") < both.indexOf("제출많"), both);
+  assert("순위가 제출많보다 먼저", both.indexOf("오늘 순위") < both.indexOf("제출많"), both);
 
   assert(
-    "덤에는 명단이 없음 (출헉으로 안 셈)",
-    !buildContainer(todayView({ top: board, attenders: [A] }, user, "abcd1234")).toJSON().components[0].content.includes("오늘 출헉"),
+    "덤에는 순위가 없음 (출헉으로 안 셈)",
+    !buildContainer(todayView({ top: board, attenders: [A] }, user, "abcd1234")).toJSON().components[0].content.includes("오늘 순위"),
   );
 }
 
@@ -318,15 +452,20 @@ assert("  └ 이미 있으면 덤 자리를 잡아 둠", commandSource.includes
 
 assert("버튼 → 모달", componentSource.includes("interaction.showModal(answerModal(extraId))"));
 assert("  └ 모달에 정답을 싣지 않음", !componentSource.includes("setValue("), "모달 내용은 클라이언트가 다 본다");
-assert("받아쓴 값을 견줌", componentSource.includes("matches(interaction.fields.getTextInputValue(FIELD.answer), text)"));
+assert("받아쓴 값을 견줌", componentSource.includes("matches(interaction.fields.getTextInputValue(FIELD.answer), target.text)"));
 assert("  └ 앞뒤 공백만 봐 줌", componentSource.includes("answer.trim() === text.trim()"));
 assert("지난 버튼은 막음", (componentSource.match(/지난 출헉입니다/gu) ?? []).length === 2);
+assert("  └ 버튼이 붙은 메시지가 오늘 것인지 견줌", componentSource.includes("messageId !== today.messageId"));
+assert("  └ 새 출헉이 있으면 그리로 안내", componentSource.includes("[최신 출헉](${link})"));
+assert("  └ 모달을 낼 때도 다시 견줌", componentSource.includes("interaction.isFromMessage() ? interaction.message.id : null"));
 
 assert("덤은 출헉으로 세지 않음", /if \(extraId !== undefined\) \{\s*await interaction\.reply\(response\(extraSuccessView/u.test(componentSource));
 assert("  └ checkIn 보다 먼저 빠져나감", componentSource.indexOf("extraSuccessView") < componentSource.indexOf("await checkIn("));
 assert("덤 올리기도 관리자만", componentSource.includes("PermissionFlagsBits.Administrator"));
 assert("  └ 정답은 customId 가 아니라 저장소에서", componentSource.includes("await getExtra(guildId, extraId)"));
-assert("4의 배수면 조각 지급", componentSource.includes("fragments: REWARD_FRAGMENTS"));
+assert("보상 조각을 한 번에 지급", componentSource.includes("{ fragments }") && componentSource.includes("fragmentsOf(rewards)"));
+assert("보호권을 쓰면 DM", componentSource.includes("sendShieldNotices(") && commandSource.includes("sendShieldNotices("));
+assert("  └ 출헉을 올릴 때 쓴 것도", commandSource.includes("const shields = await setToday("));
 assert(
   "  └ 역사에 왜 늘었는지 남김",
   componentSource.includes('note: { source: "출헉 보상"'),

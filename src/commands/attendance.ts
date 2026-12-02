@@ -7,6 +7,7 @@ import {
 
 import { MAX_TEXT_LENGTH } from "../attendance/ids.js";
 import { renderText } from "../attendance/image.js";
+import { sendShieldNotices } from "../attendance/notify.js";
 import {
   addExtra,
   attachMessage,
@@ -104,7 +105,8 @@ export default defineCommand({
     await interaction.deferReply({ flags: ["Ephemeral"] });
 
     // 먼저 자리를 잡아 둔다 — 그림을 그리는 사이에 다른 관리자가 또 올리지 못하게.
-    await setToday(interaction.guildId, {
+    // 오늘 처음 올리는 것이라 지난 출헉을 놓친 사람의 보호권도 여기서 쓰인다.
+    const shields = await setToday(interaction.guildId, {
       date: dateKey(),
       text,
       by: interaction.user.id,
@@ -148,5 +150,9 @@ export default defineCommand({
         }),
       );
     }
+
+    // 보호권을 쓴 사람에게 알린다 — 출헉을 못 올렸어도 쓰인 것은 쓰인 것이다.
+    // 여럿이면 오래 걸리니 기다리지 않는다.
+    void sendShieldNotices(interaction.client, interaction.guild.name, shields);
   },
 });

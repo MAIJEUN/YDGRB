@@ -7,16 +7,10 @@ import {
   TextInputStyle,
 } from "discord.js";
 
-import {
-  ACTION,
-  ATTENDANCE,
-  FIELD,
-  MAX_TEXT_LENGTH,
-  MODAL_ID,
-  REWARD_EVERY,
-  REWARD_FRAGMENTS,
-} from "../attendance/ids.js";
+import { ACTION, ATTENDANCE, FIELD, MAX_TEXT_LENGTH, MODAL_ID } from "../attendance/ids.js";
 import { renderText } from "../attendance/image.js";
+import { sendShieldNotices } from "../attendance/notify.js";
+import { fragmentsOf, rewardsFor } from "../attendance/rewards.js";
 import { checkIn, getExtra, getToday, topAttender } from "../attendance/store.js";
 import {
   EMPTY_BOARD,
@@ -26,7 +20,7 @@ import {
   todayView,
 } from "../attendance/views.js";
 import { logger } from "../logger.js";
-import { channelMessage, messageEdit, response } from "../ui/response.js";
+import { channelMessage, messageEdit, messageLink, response } from "../ui/response.js";
 import { customId, defineComponentHandler, type ComponentInteraction } from "../types.js";
 import { formatBalanceChange } from "../wish/format.js";
 import { applyBalanceChange } from "../wish/store.js";
@@ -111,10 +105,39 @@ function answerModal(extraId: string | undefined): ModalBuilder {
     );
 }
 
-/** 이 버튼이 가리키는 글자. 오늘 것이 아니면 null. */
-async function textOf(guildId: string, extraId: string | undefined): Promise<string | null> {
-  if (extraId !== undefined) return (await getExtra(guildId, extraId))?.text ?? null;
-  return (await getToday(guildId))?.text ?? null;
+/** 받아 적을 글자, 아니면 왜 못 하는지. */
+type Target = { readonly ok: true; readonly text: string } | { readonly ok: false; readonly why: string };
+
+/**
+ * 이 버튼이 가리키는 글자. 오늘 것이 아니면 왜 안 되는지를 돌려준다.
+ *
+ * 버튼에는 날짜가 없다 — 어제 메시지의 버튼도 오늘 글자를 읽어 버린다. 그래서 **버튼이
+ * 붙은 메시지가 오늘의 출헉 메시지인지** 견준다. 새 출헉이 올라와 있으면 그리로 안내한다.
+ * 메시지를 모르면(`messageId` null) 견주지 않는다.
+ */
+async function targetOf(guildId: string, extraId: string | undefined, messageId: string | null): Promise<Target> {
+  if (extraId !== undefined) {
+    const extra = await getExtra(guildId, extraId);
+    return extra === null
+      ? { ok: false, why: speak("오늘 올라온 출헉에서만 참여할 수 있어요.") }
+      : { ok: true, text: extra.text };
+  }
+
+  const today = await getToday(guildId);
+  if (today === null) return { ok: false, why: speak("오늘 출헉은 아직 안 올라왔어요.") };
+
+  if (messageId !== null && messageId !== today.messageId) {
+    const link = messageLink(guildId, today.channelId, today.messageId);
+    return {
+      ok: false,
+      why:
+        link === null
+          ? speak("새 출헉이 올라왔어요. 최신 출헉에서 해 주세요.")
+          : speak(`새 출헉이 올라왔어요. [최신 출헉](${link})에서 해 주세요.`),
+    };
+  }
+
+  return { ok: true, text: today.text };
 }
 
 async function openAnswerModal(
@@ -125,8 +148,9 @@ async function openAnswerModal(
   if (!interaction.isButton()) return;
 
   // 어제 메시지의 버튼일 수 있다.
-  if ((await textOf(guildId, extraId)) === null) {
-    await fail(interaction, speak("지난 출헉입니다"), speak("오늘 올라온 출헉에서만 참여할 수 있어요."));
+  const target = await targetOf(guildId, extraId, interaction.message.id);
+  if (!target.ok) {
+    await fail(interaction, speak("지난 출헉입니다"), target.why);
     return;
   }
 
@@ -145,13 +169,14 @@ async function submitAnswer(
 ): Promise<void> {
   if (!interaction.isModalSubmit()) return;
 
-  const text = await textOf(guildId, extraId);
-  if (text === null) {
-    await fail(interaction, speak("지난 출헉입니다"), speak("오늘 올라온 출헉에서만 참여할 수 있어요."));
+  // 모달을 띄운 사이에 새 출헉이 올라왔을 수 있다 — 다시 견준다.
+  const target = await targetOf(guildId, extraId, interaction.isFromMessage() ? interaction.message.id : null);
+  if (!target.ok) {
+    await fail(interaction, speak("지난 출헉입니다"), target.why);
     return;
   }
 
-  if (!matches(interaction.fields.getTextInputValue(FIELD.answer), text)) {
+  if (!matches(interaction.fields.getTextInputValue(FIELD.answer), target.text)) {
     await fail(interaction, "출헉 실패", speak("적은 글자가 이미지와 다릅니다. 다시 확인해 주세요."));
     return;
   }
@@ -162,28 +187,49 @@ async function submitAnswer(
     return;
   }
 
-  const result = await checkIn(guildId, interaction.user.id, REWARD_EVERY);
+  const result = await checkIn(guildId, interaction.user.id);
   if (!result.ok) {
     await fail(interaction, speak("이미 했습니다"), speak("오늘은 이미 출헉했어요."));
     return;
   }
 
-  // 출헉일수가 4의 배수면 소원권 조각을 준다.
-  let rewarded: string | undefined;
-  if (result.rewarded) {
+  // 순위 · 연속 · 누적 보상을 한 번에 넣는다. 보호권은 출헉 기록에 이미 들어갔다.
+  const rewards = rewardsFor(result.rank, result.record);
+  const fragments = fragmentsOf(rewards);
+
+  let balance: string | undefined;
+  if (fragments > 0) {
+    const reason = rewards
+      .filter((line) => line.item === "fragment")
+      .map((line) => line.label)
+      .join(" · ");
+
     const change = await applyBalanceChange(
       guildId,
       interaction.user.id,
-      { fragments: REWARD_FRAGMENTS },
+      { fragments },
       // 사람이 사유를 적을 자리가 없는 시스템이라 여기서 대신 남긴다 — 역사에 그대로 나온다.
-      { note: { source: "출헉 보상", reason: `누적 ${result.record.total}일` } },
+      { note: { source: "출헉 보상", reason } },
     );
-    if (change.ok) rewarded = formatBalanceChange(change);
+    if (change.ok) balance = formatBalanceChange(change);
     else logger.warn(`출헉: 조각을 주지 못했습니다 (${interaction.user.id})`);
   }
 
   // 성공은 누른 사람에게만 보인다 (response 기본값이 나만 보기).
-  await interaction.reply(response(successView(result.record, rewarded, interaction.user)));
+  await interaction.reply(
+    response(
+      successView(
+        { record: result.record, rank: result.rank, attenders: result.attenders, rewards, shield: result.shield },
+        balance,
+        interaction.user,
+      ),
+    ),
+  );
+
+  // 이번에 보호권을 썼으면 DM 으로도 남긴다 — 나만 보기 안내는 닫으면 사라진다.
+  if (result.shield !== null && interaction.guild !== null) {
+    await sendShieldNotices(interaction.client, interaction.guild.name, [result.shield]);
+  }
 
   // 채널의 출헉 메시지에는 명단만 늘려 둔다.
   await refreshBoard(interaction, guildId);
