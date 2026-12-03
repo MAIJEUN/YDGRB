@@ -405,7 +405,8 @@ console.log("\n=== 6. 권한 ===");
     "닫는 것은 「스스로 못 만진다」 이지 「빼앗는다」 가 아니다",
   );
   assert("  └ 이것도 먼저 받았다고 답함", allowBody.indexOf("await interaction.deferUpdate();") < allowBody.indexOf("applyRoles("));
-  assert("  └ 무엇을 붙였는지 따로 알림", allowBody.includes("없던 사람에게는 바로 붙여 두었습니다"));
+  assert("  └ 다 되면 따로 알리지 않음 (패널이 이미 보여 줌)", allowBody.includes("if (problems === 0) return;"));
+  assert("  └ 못 한 것이 있을 때만 알림", allowBody.includes("없던 사람에게는 바로 붙여 두었습니다"));
   assert("  └ 켜고 끄기도", toggle.indexOf("await interaction.deferUpdate();") < toggle.indexOf("applyRoles("));
   assert("  └ 받아 둔 것은 고쳐서 답함", handler.includes("await interaction.editReply(editResponse(view));"));
   assert(

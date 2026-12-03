@@ -211,15 +211,15 @@ async function allow(interaction: ComponentInteraction): Promise<void> {
 
   await showAdmin(interaction, targetIds, FUNC.allow);
 
-  if (opened.length === 0 && stuck.length === 0 && full === 0) return;
-
-  // 무슨 일이 있었는지는 따로 낸다 (규칙 12). 화면은 이미 담긴 것을 보여 주고 있다.
+  // **다 됐으면 따로 알리지 않는다.** 다시 그린 패널의 「열어 준 역할」 이 이미 말하고 있다 —
+  // 같은 말을 한 장 더 띄우면 고를 때마다 알림이 쌓인다. 못 한 것이 있을 때만 낸다 (규칙 12).
   const problems = failed.length + stuck.length + full;
+  if (problems === 0) return;
 
   await aside(
     interaction,
     noticeView({
-      status: problems === 0 ? "success" : opened.length === 0 ? "failure" : "progress",
+      status: opened.length === 0 ? "failure" : "progress",
       title: `역할 · ${FUNC_LABEL.allow}`,
       description: [
         targetIds.map((id) => `<@${id}>`).join(" "),
