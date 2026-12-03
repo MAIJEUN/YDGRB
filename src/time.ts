@@ -141,10 +141,18 @@ export function formatDuration(seconds: number): string {
 // 「하루」를 세는 기준은 언제나 한국 날짜다. 서버가 어느 시간대에 있든 같은 값이 나온다.
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * 한국 날짜를 뽑는 포매터. en-CA 는 YYYY-MM-DD 로 내준다.
+ *
+ * **한 번만 만든다.** `toLocaleDateString(…, { timeZone })` 은 부를 때마다 포매터를 새로
+ * 지어서 한 번에 수십 µs 가 든다 — 소원권 역사처럼 수천 줄의 날짜를 뽑는 곳에서는 그게
+ * 이벤트 루프를 수백 ms 붙잡는다. 내놓는 값은 똑같다.
+ */
+const SEOUL_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" });
+
 /** `2026-07-31` 형태의 한국 날짜. */
 export function dateKey(at: Date = new Date()): string {
-  // en-CA 는 YYYY-MM-DD 로 내준다.
-  return at.toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+  return SEOUL_DATE.format(at);
 }
 
 /** 어제 날짜. 출헉이 연속인지 판단할 때 쓴다. */
