@@ -47,6 +47,19 @@ export interface AttendanceRecord {
    * 예전 기록에는 없다 — 없으면 `lastDate` 다.
    */
   keptDate?: string;
+  /**
+   * 출헉으로 받은 소원권 조각을 모두 더한 것 — 실제로 들어간 수 (서버 눈금에 맞춘 뒤).
+   *
+   * 예전 기록에는 없다. 그때 규칙은 「누적 4일마다 조각 1개」 하나뿐이었으므로
+   * 처음 볼 때 그 규칙대로 어림해 채운다 ([`legacyEarned`](#legacyEarned)).
+   */
+  earned?: number;
+}
+
+/** 출헉으로 잔액이 바뀐 것 — 순위 칸에 「100개 → 101개」 로 적는다. */
+export interface Gain {
+  before: number;
+  after: number;
 }
 
 /** 오늘 올라와 있는 출헉. */
@@ -65,6 +78,13 @@ export interface TodayCheck {
    * 날이 바뀌면 이 칸도 함께 새로 시작한다.
    */
   attenders: string[];
+  /**
+   * 오늘 출헉으로 바뀐 조각 잔액. 받은 것이 없었거나(11위 밖) 못 넣었으면 없다.
+   *
+   * 출헉 기록과 소원권은 저장소가 따로라, 조각을 넣은 **뒤에** [`recordGain`](#recordGain) 이
+   * 채운다. 그날의 기록이므로 날이 바뀌면 명단과 함께 새로 시작한다.
+   */
+  gains?: Record<string, Gain>;
 }
 
 /**
@@ -125,11 +145,27 @@ function guildOf(data: AttendanceData, guildId: string): GuildAttendance {
   return guild;
 }
 
+/**
+ * 예전 기록의 「출헉으로 받은 조각」 어림값.
+ *
+ * 이 칸을 두기 전 규칙은 「누적 4일마다 조각 1개」 뿐이었다. 그 뒤에 받은 것은 이 칸이
+ * 생긴 뒤부터 정확히 센다.
+ */
+function legacyEarned(total: number): number {
+  return Math.floor(total / 4);
+}
+
 /** 예전 기록의 빈칸을 채운다. 저장된 것을 그 자리에서 고친다. */
 function normalize(record: AttendanceRecord): Required<AttendanceRecord> {
   record.shields ??= 0;
   record.keptDate ??= record.lastDate;
+  record.earned ??= legacyEarned(record.total);
   return record as Required<AttendanceRecord>;
+}
+
+/** 부동소수점 찌꺼기를 턴다. 조각은 많아야 소수 몇 자리다. */
+function tidy(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
 }
 
 /**
@@ -305,6 +341,7 @@ export async function checkIn(guildId: string, userId: string): Promise<CheckInR
       lastDate: today,
       keptDate: today,
       shields: (previous?.shields ?? 0) + (shieldGained ? 1 : 0),
+      earned: previous?.earned ?? 0,
     };
 
     guild.records[userId] = record;
@@ -364,6 +401,44 @@ export async function getExtra(guildId: string, id: string): Promise<ExtraCheck 
   return extra !== undefined && extra.date === dateKey() ? extra : null;
 }
 
+export type GainResult = {
+  readonly record: Required<AttendanceRecord>;
+  /** 오늘 출헉한 사람 — 맞힌 차례 그대로. 오늘의 출헉이 없으면 빈 목록. */
+  readonly attenders: readonly string[];
+  readonly gains: Readonly<Record<string, Gain>>;
+};
+
+/**
+ * 출헉 보상으로 조각이 들어간 것을 적는다 — 「출헉으로 받은 조각」 과 오늘 순위 칸.
+ *
+ * 조각은 소원권 저장소가 넣으므로 [`checkIn`](#checkIn) 과 한 번에 못 한다. 넣은 **결과**
+ * (`before` · `after`)를 받아 적으므로, 눈금에 맞춰 0.75 가 0.8 로 들어갔으면 0.8 로 센다.
+ * 기록이 없으면(그사이 지워졌으면) null.
+ */
+export async function recordGain(guildId: string, userId: string, gain: Gain): Promise<GainResult | null> {
+  return file.update((data) => {
+    const guild = guildOf(data, guildId);
+    const existing = guild.records[userId];
+    if (existing === undefined) return null;
+
+    const record = normalize(existing);
+    record.earned = tidy(record.earned + gain.after - gain.before);
+
+    const today = guild.today;
+    if (today !== null && today.date === dateKey() && today.attenders.includes(userId)) {
+      today.gains ??= {};
+      today.gains[userId] = { before: gain.before, after: gain.after };
+    }
+
+    const current = today !== null && today.date === dateKey() ? today : null;
+    return {
+      record: { ...record },
+      attenders: [...(current?.attenders ?? [])],
+      gains: { ...(current?.gains ?? {}) },
+    };
+  });
+}
+
 export async function getRecord(
   guildId: string,
   userId: string,
@@ -372,7 +447,12 @@ export async function getRecord(
   if (record === undefined) return undefined;
 
   // 읽기만 하는 자리라 저장된 것을 고치지 않는다.
-  return { ...record, shields: record.shields ?? 0, keptDate: record.keptDate ?? record.lastDate };
+  return {
+    ...record,
+    shields: record.shields ?? 0,
+    keptDate: record.keptDate ?? record.lastDate,
+    earned: record.earned ?? legacyEarned(record.total),
+  };
 }
 
 /** 가장 많이 출헉한 사람. 같으면 먼저 그 수에 도달한 순서를 알 수 없으므로 id 순으로 고른다. */

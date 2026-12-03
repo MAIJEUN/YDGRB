@@ -286,6 +286,21 @@ console.log("\n=== 6-1. 명단 (저장소) ===");
 
   await store.checkIn(ROSTER, A);
   assert("  └ 두 번 하려 해도 한 번만", (await store.getToday(ROSTER))?.attenders.join() === `${A},${B}`);
+
+  // 조각이 들어간 결과를 적는다 — 출헉으로 받은 조각 합계와 오늘 순위 칸의 「전 → 후」.
+  const g1 = await store.recordGain(ROSTER, A, { before: 100, after: 100.8 });
+  assert("받은 조각을 합계에 더함", g1?.record.earned === 0.8, JSON.stringify(g1));
+  assert("  └ 오늘 칸에 전 → 후", g1?.gains[A]?.before === 100 && g1?.gains[A]?.after === 100.8, JSON.stringify(g1));
+  assert("  └ 명단도 함께", g1?.attenders.join() === `${A},${B}`);
+  assert("  └ 저장됨", (await store.getToday(ROSTER))?.gains?.[A]?.after === 100.8);
+  const g2 = await store.recordGain(ROSTER, A, { before: 100.8, after: 101.1 });
+  assert("  └ 합계는 쌓이고 부동소수점 찌꺼기 없음", g2?.record.earned === 1.1, String(g2?.record.earned));
+  assert("기록이 없으면 null", (await store.recordGain(ROSTER, "123123123123123123", { before: 0, after: 1 })) === null);
+
+  // 예전 기록은 「누적 4일마다 1개」 로 어림해 시작한다.
+  patch({ total: 107, streak: 3, lastDate: today });
+  const legacy = await (await freshStore("legacy-earned")).getRecord(G, A);
+  assert("예전 기록은 누적 4일마다 1개로 어림", legacy?.earned === 26, JSON.stringify(legacy));
 }
 
 console.log("\n=== 7-1. 덤 (그래도 계속) ===");
@@ -330,9 +345,10 @@ assert("  └ 공개로 나감", todayView(EMPTY_BOARD, user).ephemeral === fals
 assert("제출많이 없으면 칸도 없음", !buildContainer(todayView(EMPTY_BOARD, user)).toJSON().components[0].content.includes("제출많"));
 
 const summary = {
-  record: { userId: A, total: 10, streak: 5, lastDate: today, keptDate: today, shields: 1 },
+  record: { userId: A, total: 10, streak: 5, lastDate: today, keptDate: today, shields: 1, earned: 12.5 },
   rank: 2,
   attenders: [B, A],
+  gains: { [A]: { before: 0, after: 2.75 } },
   rewards: [
     { label: "2위", item: "fragment", amount: 0.75 },
     { label: "연속 5일", item: "fragment", amount: 1 },
@@ -349,7 +365,8 @@ assert("  └ 연속", successBody.includes("**연속**\n**5일**"), successBody
 assert("  └ 누적", successBody.includes("**누적**\n**10일**"), successBody);
 assert("  └ 보호권 수", successBody.includes("**보호권**\n**1개**"), successBody);
 assert("  └ 받은 것을 한 줄씩", successBody.includes("2위 — 조각 0.75개\n연속 5일 — 조각 1개\n누적 10일 — 조각 1개"), successBody);
-assert("  └ 1~10위가 다 보임", successBody.includes(`1위 · 1개 — <@${B}>`) && successBody.includes("10위 · 0.1개 — _비어 있음_"), successBody);
+  assert("  └ 출헉으로 받은 조각", successBody.includes("**출헉으로 받은 조각**\n**12.5개**"), successBody);
+  assert("  └ 순위는 한 사람씩", successBody.includes(`1위 · 1개 — <@${B}>\n2위 · 0.75개 — <@${A}> 0개 → 2.75개`) && !successBody.includes("3위"), successBody);
 assert("  └ 조각 지급이 변동으로", successBody.includes("소원권 조각: 0개 → 2.75개"));
 assert("  └ 본인에게만 보임", successView(summary, undefined, user).ephemeral !== false);
 
@@ -395,7 +412,7 @@ assert("오늘의 출헉은 공개", todayView(EMPTY_BOARD, user).ephemeral === 
 
 // ── 8-1. 오늘 순위 ─────────────────────────────────────────
 //
-// 1위부터 10위까지 자리를 전부 늘어놓는다. 빈자리도 보여야 「지금 하면 몇 개」 를 안다.
+// 출헉한 사람만 한 줄씩. 줄마다 조각이 얼마에서 얼마가 됐는지.
 console.log("\n=== 8-1. 오늘 순위 ===");
 {
   const withList = buildContainer(todayView({ top: null, attenders: [A, B] }, user)).toJSON();
@@ -403,19 +420,24 @@ console.log("\n=== 8-1. 오늘 순위 ===");
 
   assert("순위 칸이 붙음", listBody.includes("**오늘 순위 (2명)**"), listBody);
   assert("  └ 1위부터 멘션으로", listBody.includes(`1위 · 1개 — <@${A}>\n2위 · 0.75개 — <@${B}>`), listBody);
-  assert("  └ 빈자리도 10위까지", listBody.includes("3위 · 0.5개 — _비어 있음_") && listBody.includes("10위 · 0.1개 — _비어 있음_"), listBody);
+  assert("  └ 빈자리는 안 보임", !listBody.includes("3위") && !listBody.includes("비어 있음"), listBody);
+
+  const gained = buildContainer(
+    todayView({ top: null, attenders: [A, B], gains: { [A]: { before: 100, after: 101 }, [B]: { before: 2.5, after: 3.3 } } }, user),
+  ).toJSON().components[0].content;
+  assert("  └ 잔액 변동을 줄 끝에", gained.includes(`1위 · 1개 — <@${A}> 100개 → 101개\n2위 · 0.75개 — <@${B}> 2.5개 → 3.3개`), gained);
   assert("  └ 이름을 글자로 적지 않음", !listBody.includes("테스터"), listBody);
 
   const flipped = buildContainer(todayView({ top: null, attenders: [B, A] }, user)).toJSON();
   assert("차례를 지킴", flipped.components[0].content.includes(`1위 · 1개 — <@${B}>`));
 
   const empty = buildContainer(todayView(EMPTY_BOARD, user)).toJSON().components[0].content;
-  assert("아무도 없어도 자리는 보임", empty.includes("**오늘 순위 (0명)**") && empty.includes("1위 · 1개 — _비어 있음_"), empty);
+  assert("아무도 없으면 한 줄만", empty.includes("**오늘 순위 (0명)**\n_아직 없음_") && !empty.includes("1위"), empty);
 
   const crowd = Array.from({ length: MAX_SHOWN_ATTENDERS + 7 }, (_, i) => String(500000000000000000 + i));
   const crowdBody = buildContainer(todayView({ top: null, attenders: crowd }, user)).toJSON().components[0].content;
 
-  assert("10위 밖은 한 줄로", crowdBody.includes("11위부터 — "), crowdBody.slice(0, 400));
+  assert("10위 밖은 걸린 수 없이", crowdBody.includes(`11위 — <@${crowd[10]}>`) && crowdBody.includes(`10위 · 0.1개 — <@${crowd[9]}>`), crowdBody.slice(0, 900));
   assert("  └ 많으면 잘라서 적음", crowdBody.includes("외 7명"), crowdBody.slice(-200));
   assert(
     `  └ 늘어놓는 것은 ${MAX_SHOWN_ATTENDERS}명까지`,

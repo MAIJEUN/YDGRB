@@ -7,16 +7,16 @@ import type { MessageOptions, ResponseField } from "../ui/response.js";
 import { formatAmount } from "../wish/amount.js";
 import { ACTION, AGAIN_LABEL, ATTENDANCE, BUTTON_LABEL, RANK_REWARDS } from "./ids.js";
 import type { RewardLine } from "./rewards.js";
-import type { AttendanceRecord, ShieldUse } from "./store.js";
+import type { AttendanceRecord, Gain, ShieldUse } from "./store.js";
 import { speak } from "../ui/tone.js";
 
 /** 출헉 이미지 파일 이름. 컨테이너가 `attachment://` 로 가리킨다. */
 export const IMAGE_NAME = "attendance.png";
 
 /**
- * 명단에 늘어놓는 최대 인원.
+ * 순위 칸에 늘어놓는 최대 인원 (한 사람에 한 줄).
  *
- * 큰 서버는 하루에 수십 명이 찍는다. 멘션을 다 적으면 글자 수 한계에 걸리므로
+ * 큰 서버는 하루에 수십 명이 찍는다. 다 적으면 글자 수 한계에 걸리므로
  * 앞에서부터 이만큼만 적고 나머지는 수로 남긴다.
  */
 export const MAX_SHOWN_ATTENDERS = 20;
@@ -27,6 +27,8 @@ export interface TodayBoard {
   readonly top: AttendanceRecord | null;
   /** 오늘 출헉한 사람. 맞힌 차례 그대로. */
   readonly attenders: readonly string[];
+  /** 오늘 출헉으로 바뀐 조각 잔액. 없으면 그 줄에는 사람만 적는다. */
+  readonly gains?: Readonly<Record<string, Gain>>;
 }
 
 /** 아무도 아직 안 한 판 (덤을 올릴 때도 이걸 쓴다). */
@@ -37,29 +39,37 @@ function row(...components: MessageActionRowComponentBuilder[]): ActionRowBuilde
 }
 
 /**
- * 오늘 순위 칸 — **1위부터 10위까지 자리를 전부** 늘어놓는다. 빈자리도 보인다.
+ * 순위 한 줄 — `2위 · 0.75개 — @유저 100개 → 100.8개`.
  *
- * 몇 위에 조각이 얼마 걸려 있는지가 곧 정보다. 아직 비어 있는 자리가 보여야 「지금 하면
- * 몇 개」 를 안다. 10위 밖은 상이 없으니 한 줄로 모으고, 너무 많으면 수로 남긴다.
+ * 잔액은 소원권 변동과 같은 「전 → 후」 꼴이다. 상이 없는 11위부터는 걸린 수를 뺀다.
+ */
+function rankLine(rank: number, userId: string, gain: Gain | undefined): string {
+  const prize = RANK_REWARDS[rank - 1];
+  const head = prize === undefined ? `${rank}위` : `${rank}위 · ${formatAmount(prize)}개`;
+  const change = gain === undefined ? "" : ` ${formatAmount(gain.before)}개 → ${formatAmount(gain.after)}개`;
+  return `${head} — <@${userId}>${change}`;
+}
+
+/**
+ * 오늘 순위 칸 — **출헉한 사람만** 한 줄씩. 한 사람이 할 때마다 한 줄 늘어난다.
+ *
+ * 줄마다 그 사람의 조각이 얼마에서 얼마가 됐는지 적는다. 너무 많으면 뒤는 수로 남긴다.
  *
  * 성공 안내 자체는 여전히 **누른 사람에게만** 간다 — 채널에 하나씩 쌓이면 출헉 메시지가
  * 답글로 묻힌다. 대신 누가 했는지는 이 칸 하나에 모아 둔다.
  */
-export function rankField(attenders: readonly string[]): ResponseField {
-  const lines = RANK_REWARDS.map((amount, index) => {
-    const userId = attenders[index];
-    const who = userId === undefined ? "_비어 있음_" : `<@${userId}>`;
-    return `${index + 1}위 · ${formatAmount(amount)}개 — ${who}`;
-  });
+export function rankField(
+  attenders: readonly string[],
+  gains: Readonly<Record<string, Gain>> = {},
+): ResponseField {
+  const lines = attenders
+    .slice(0, MAX_SHOWN_ATTENDERS)
+    .map((userId, index) => rankLine(index + 1, userId, gains[userId]));
 
-  const rest = attenders.slice(RANK_REWARDS.length);
-  if (rest.length > 0) {
-    const room = Math.max(MAX_SHOWN_ATTENDERS - RANK_REWARDS.length, 0);
-    const shown = rest.slice(0, room).map((userId) => `<@${userId}>`);
-    if (rest.length > room) shown.push(`_외 ${count(rest.length - room)}명_`);
-
-    lines.push(`${RANK_REWARDS.length + 1}위부터 — ${shown.join(" ")}`);
+  if (attenders.length > MAX_SHOWN_ATTENDERS) {
+    lines.push(`_외 ${count(attenders.length - MAX_SHOWN_ATTENDERS)}명_`);
   }
+  if (lines.length === 0) lines.push("_아직 없음_");
 
   return { name: `오늘 순위 (${count(attenders.length)}명)`, value: lines.join("\n") };
 }
@@ -83,7 +93,7 @@ export function todayView(board: TodayBoard, user: User, extraId?: string): Mess
       ? []
       : [
           // 오늘 있었던 일이 먼저, 여태까지의 기록이 그 다음이다.
-          rankField(board.attenders),
+          rankField(board.attenders, board.gains),
           ...(board.top === null
             ? []
             : [{ name: "제출많", value: `<@${board.top.userId}> (${board.top.total}일)` }]),
@@ -129,6 +139,8 @@ export interface CheckInSummary {
   readonly rank: number | null;
   /** 오늘 출헉한 사람 — 이번 사람까지. */
   readonly attenders: readonly string[];
+  /** 오늘 출헉으로 바뀐 조각 잔액 — 순위 칸에 적는다. */
+  readonly gains?: Readonly<Record<string, Gain>>;
   readonly rewards: readonly RewardLine[];
   /** 이번에 쓴 보호권. */
   readonly shield: ShieldUse | null;
@@ -151,7 +163,7 @@ function rewardText(line: RewardLine): string {
  * 채널에 공개로 남기면 정답을 맞힌 사람이 늘어날수록 메시지가 쌓이고,
  * 누가 아직 안 했는지도 다 드러난다.
  *
- * 연속 · 누적 · 보호권은 언제나 적는다. 받은 것이 있으면 왜 받았는지 한 줄씩,
+ * 연속 · 누적 · 보호권 · 출헉으로 받은 조각은 언제나 적는다. 받은 것이 있으면 왜 받았는지 한 줄씩,
  * 오늘 순위는 채널 메시지와 같은 칸을 맨 끝에 — 내 자리가 어디인지 바로 보인다.
  */
 export function successView(summary: CheckInSummary, balance: string | undefined, user: User): MessageOptions {
@@ -170,10 +182,11 @@ export function successView(summary: CheckInSummary, balance: string | undefined
       { name: "연속", value: streak },
       { name: "누적", value: `**${record.total}일**` },
       { name: "보호권", value: `**${record.shields}개**` },
+      { name: "출헉으로 받은 조각", value: `**${formatAmount(record.earned)}개**` },
       ...(summary.rewards.length === 0
         ? []
         : [{ name: "받은 것", value: summary.rewards.map(rewardText).join("\n") }]),
-      ...(summary.rank === null ? [] : [rankField(summary.attenders)]),
+      ...(summary.rank === null ? [] : [rankField(summary.attenders, summary.gains)]),
     ],
     balance,
     user,
