@@ -13,6 +13,13 @@ export class JsonFile<T> {
   readonly #createEmpty: () => T;
 
   #cache: T | undefined;
+  /**
+   * 처음 읽는 중인 것. 동시에 들어온 첫 읽기가 **같은 객체**를 받게 한다.
+   *
+   * 없으면 둘이 따로 파일을 읽어 캐시를 두 번 갈아 끼운다. 그 사이에 한쪽 객체에 쓴
+   * 변경은 나중에 끼워진 (쓰기 전에 읽은) 객체에 덮여 사라진다.
+   */
+  #loading: Promise<T> | undefined;
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(filePath: string, createEmpty: () => T) {
@@ -23,6 +30,13 @@ export class JsonFile<T> {
   async read(): Promise<T> {
     if (this.#cache !== undefined) return this.#cache;
 
+    this.#loading ??= this.#load().finally(() => {
+      this.#loading = undefined;
+    });
+    return this.#loading;
+  }
+
+  async #load(): Promise<T> {
     let data: T;
     try {
       data = JSON.parse(await readFile(this.#filePath, "utf8")) as T;
