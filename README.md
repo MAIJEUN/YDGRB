@@ -207,6 +207,9 @@ src/
 │  ├─ notify.ts              보호권을 썼다는 DM
 │  ├─ image.ts               글자를 PNG 로 (복붙 방지)
 │  └─ views.ts               오늘의 출헉 · 순위 칸 · 성공 화면 · 보호권 DM
+├─ roles/                 역할 패널 (자동 로딩 대상 아님)
+│  ├─ store.ts               서버별로 열어 둔 역할
+│  ├─ ids.ts  panels.ts  views.ts
 ├─ tasalbeo/              타살버 (자동 로딩 대상 아님)
 │  ├─ ids.ts                 별명 · 역할 이름 · 2초/5초 · 이모지 목록
 │  ├─ store.ts               걸려 있는 대상 + 걸기 전 별명 + 역할 id
@@ -220,7 +223,6 @@ src/
    ├─ format.ts               "소원권: n장 → n장" 변동 문구 · 역사 한 줄
    ├─ amount.ts               수량이란 무엇인가 — 서버가 정하는 눈금 · 읽기 · 적기
    ├─ ids.ts                  customId · 모달 필드 id · 상수
-   ├─ attachments.ts          첨부파일 재업로드 · 이름 정리 · 미리보기 참조
    ├─ panels.ts               버튼/셀렉트 줄 빌더
    ├─ modals.ts               모달 4종
    └─ views.ts                화면(패널·확인·랭킹·역사·결과) 구성
@@ -232,7 +234,7 @@ data/tasalbeo.json       타살버 대상 + 걸기 전 별명 — 런타임에 �
 data/attendance.json     출헉 기록 — 런타임에 생성됨 (gitignore 됨)
 data/debug.json          디버그를 쓸 수 있게 지정된 사람 — 런타임에 생성됨 (gitignore 됨)
 data/games.json          열려 있는 게임 판 — 런타임에 생성됨 (gitignore 됨)
-data/games.json          열려 있는 게임 판 — 런타임에 생성됨 (gitignore 됨)
+data/roles.json          역할 패널에서 열어 둔 역할 — 런타임에 생성됨 (gitignore 됨)
 ```
 
 ## 커맨드 추가하기
@@ -2974,5 +2976,6 @@ npm start
 릴리스 zip 에도 함께 들어갑니다 — 자세한 내용은 [RELEASE.md](RELEASE.md#업데이트--물어보고-받습니다) 참고.
 
 데이터는 실행 위치 기준 `data/` 아래에 쌓입니다
-(`wishes.json` · `nicknames.json` · `timeouts.json` · `tasalbeo.json` · `attendance.json`).
+(`wishes.json` · `nicknames.json` · `timeouts.json` · `tasalbeo.json` · `attendance.json` ·
+`games.json` · `roles.json` · `debug.json`).
 봇을 옮길 때는 이 폴더도 함께 옮기세요 — 타살버의 **걸기 전 별명**도 여기 들어 있습니다.
