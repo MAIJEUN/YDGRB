@@ -451,7 +451,7 @@ assert("  └ 새로 지정하면 초록", addView.status === "success", addView
 assert("  └ 진짜로 지정됨", await store.isAllowed(G, STRANGER));
 
 const againView = asViews(await run("허용", [STRANGER], "admin"))[0];
-assert("  └ 이미 있으면 노랑", againView.status === "progress", againView.status);
+assert("  └ 이미 있어도 초록 (바라던 상태다)", againView.status === "success", againView.status);
 
 const dropView = asViews(await run("해제", [STRANGER], "admin"))[0];
 checkView("!y 해제", dropView);
@@ -459,7 +459,7 @@ assert("  └ 거두면 초록", dropView.status === "success", dropView.status)
 assert("  └ 진짜로 사라짐", !(await store.isAllowed(G, STRANGER)));
 
 const dropAgain = asViews(await run("해제", [STRANGER], "admin"))[0];
-assert("  └ 없던 사람이면 노랑", dropAgain.status === "progress", dropAgain.status);
+assert("  └ 없던 사람이어도 초록 (바라던 상태다)", dropAgain.status === "success", dropAgain.status);
 
 const badTarget = asViews(await run("허용", ["안녕"], "admin"))[0];
 checkView("대상을 못 알아봄", badTarget);
