@@ -54,24 +54,38 @@ export function classify(subject) {
 }
 
 /**
- * git 트레일러 — 커밋 끝에 붙는 기계용 줄. 릴리스 설명에는 필요 없다.
+ * git 트레일러 — 커밋 끝에 붙는 기계용 줄 (`Co-Authored-By:` · `Signed-off-by:` · …).
+ * 릴리스 설명에는 필요 없다.
  *
- * 한글 라벨(`증상:` `원인:` `해결:`)은 건드리지 않도록 아는 이름만 지운다.
+ * 이름을 하나하나 적어 두면 처음 보는 트레일러(`Claude-Session:` 같은)가 그대로 새어 나온다.
+ * 그래서 git 이 트레일러를 알아보는 방식을 따른다 — **본문 맨 끝 문단**의 모든 줄이
+ * `영문-이름: 값` 꼴이면 그 문단이 트레일러다.
+ *
+ * 한글 라벨(`증상:` `원인:` `해결:`)은 영문 이름이 아니라서 걸리지 않는다. 끝 문단에
+ * 섞여 있으면 그 문단은 트레일러가 아니다.
  */
-const TRAILER = /^(?:co-authored-by|signed-off-by|reviewed-by|acked-by|tested-by|cc)\s*:/iu;
+const TRAILER = /^[A-Za-z][A-Za-z0-9-]*:\s/u;
 
 export function stripTrailers(body) {
-  return body
-    .split(/\r?\n/u)
-    .filter((line) => !TRAILER.test(line.trim()))
-    .join("\n")
-    .trimEnd();
+  const lines = body.split(/\r?\n/u);
+
+  // 끝의 빈 줄을 걷고, 마지막 문단의 시작을 찾는다.
+  while (lines.length > 0 && lines.at(-1).trim() === "") lines.pop();
+  let start = lines.length;
+  while (start > 0 && lines[start - 1].trim() !== "") start -= 1;
+
+  const last = lines.slice(start);
+  if (last.length > 0 && last.every((line) => TRAILER.test(line.trim()))) lines.splice(start);
+
+  return lines.join("\n").trimEnd();
 }
 
 /** 본문을 인용문으로 바꾼다. 빈 줄도 `>` 로 이어야 인용이 중간에 끊기지 않는다. */
 function quote(body) {
+  // 앞뒤의 **빈 줄**만 걷는다. trim() 을 쓰면 첫 줄의 들여쓰기까지 지워져 그 줄만 어긋난다.
   return body
-    .trim()
+    .replace(/^(?:[ \t]*\r?\n)+/u, "")
+    .trimEnd()
     .split(/\r?\n/u)
     .map((line) => (line.trim() === "" ? ">" : `> ${line.trimEnd()}`));
 }
