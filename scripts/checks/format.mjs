@@ -65,7 +65,9 @@ console.log("\n=== 나간 색은 바꾸지 않는다 ===");
 
   assert("소원 원본은 색을 안 바꿈", !update.includes("status"), update);
   assert("  └ 바꾸는 것은 버튼", update.includes("wishDecidedRows(accepted)"));
-  assert("  └ 결과 색은 답글이", decide.slice(decide.indexOf("// ②")).includes("status: accepted ?"));
+  const reply = decide.slice(decide.indexOf("// ②"));
+  assert("  └ 결과 색은 답글이", reply.includes("status: \"success\""));
+  assert("  └ 거절도 실패가 아님 (빨강 아님)", !reply.includes("\"failure\""), reply);
 
   // 미니게임 판 — 끝나도 시작 화면(노랑) 그대로 남고, 결과는 답장으로 간다.
   const runner = readFileSync(`${PROJECT}/src/games/runner.ts`, "utf8");
