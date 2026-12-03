@@ -44,17 +44,21 @@ jobs:
         run: node scripts/notify-discord.mjs start >> "$GITHUB_OUTPUT"
 
       - name: 의존성 설치
+        id: install
         run: npm ci
 
       - name: 타입 검사
+        id: typecheck
         run: npm run typecheck
 
       - name: 빌드
+        id: build
         run: npm run build
 
       # 규칙을 어긴 코드가 릴리스로 나가지 않게 여기서 막는다.
       # (cmd.exe 가 필요한 run.bat 검사는 리눅스에서 알아서 건너뛴다)
       - name: 검사
+        id: checks
         run: node scripts/checks/run.mjs
 
       - name: 버전 계산
@@ -66,6 +70,7 @@ jobs:
           echo "이번 버전: YDGRB$VERSION (태그 $VERSION)"
 
       - name: 릴리스 묶음 만들기
+        id: bundle
         env:
           NAME: ${{ steps.version.outputs.name }}
           VERSION: ${{ steps.version.outputs.value }}
@@ -86,11 +91,13 @@ jobs:
           unzip -l "${NAME}.zip"
 
       - name: 릴리스 설명 만들기
+        id: notes
         run: |
           node scripts/release-notes.mjs > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
 
       - name: 릴리스 생성
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.value }}
@@ -106,6 +113,8 @@ jobs:
         if: always()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          # 실패했으면 어느 단계에서 멈췄는지 알림에 적는다. id 가 붙은 단계만 실린다.
+          STEPS: ${{ toJSON(steps) }}
         run: |
           node scripts/notify-discord.mjs finish \
             "${{ job.status }}" \

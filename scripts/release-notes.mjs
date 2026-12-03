@@ -126,10 +126,18 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 }
 
-/** 가장 최근 태그. 없으면 undefined (첫 릴리스). */
-export function previousTag() {
+/**
+ * 가장 최근 태그. 없으면 undefined (첫 릴리스).
+ *
+ * `exclude` 는 이번에 막 붙인 태그 — 릴리스를 만든 **뒤에** 부르면(배포 결과 알림) 그 태그가
+ * 가장 최근 것으로 잡혀 범위가 비어 버린다.
+ */
+export function previousTag(exclude) {
+  const args = ["describe", "--tags", "--abbrev=0"];
+  if (exclude !== undefined && exclude !== "") args.push(`--exclude=${exclude}`);
+
   try {
-    return git(["describe", "--tags", "--abbrev=0"]).trim();
+    return git(args).trim();
   } catch {
     return undefined;
   }
