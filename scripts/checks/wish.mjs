@@ -825,7 +825,7 @@ assert("  └ 원본에는 결과 내용을 덮어쓰지 않음", !updatePart.in
   assert("빈 소원은 노랑", wishMessagePart.includes('status: "progress"'), wishMessagePart);
   assert("  └ 처리해도 색은 그대로", !updatePart.includes("status"), updatePart);
   assert("    · 무엇이 됐는지는 버튼이", updatePart.includes("wishDecidedRows(accepted)"));
-  assert("    · 그리고 답글이 말함", replyPart.includes('status: accepted ? "success" : "failure"'), replyPart);
+  assert("    · 그리고 답글이 말함 (거절도 초록 — 처리가 끝났다)", replyPart.includes('status: "success"') && replyPart.includes('accepted ? "소원 수락됨" : "소원 거절됨"'), replyPart);
 }
 assert("  └ 결과 내용은 답글에만", replyPart.includes("처리한 관리자"));
 assert("  └ 환불 변동도 답글에", replyPart.includes("balance: refundText") && !updatePart.includes("balance:"));

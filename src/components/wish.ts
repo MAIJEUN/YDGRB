@@ -738,9 +738,11 @@ async function decideWish(
   }
 
   // ② 결과는 원본을 덮지 않고 **답글**로 남긴다. 결과 색은 여기가 쓴다.
+  //    **거절도 초록이다.** 관리자가 요청한 처리가 끝난 것이지 무언가가 실패한 것이 아니다 —
+  //    빨강은 「못 했다」 의 색이다. 수락인지 거절인지는 제목과 눌리지 않는 버튼이 말한다.
   await interaction.message.reply(
     channelMessage({
-      status: accepted ? "success" : "failure",
+      status: "success",
       title: accepted ? "소원 수락됨" : "소원 거절됨",
       description: wish.content,
       fields: [
@@ -782,7 +784,8 @@ async function notifyWisher(
 
     await target.send(
       channelMessage({
-        status: accepted ? "success" : "failure",
+        // 신청자가 요청하지 않은 순간에 오는 알림이라 파랑이다 (규칙 7). 거절이 실패도 아니다.
+        status: "info",
         title: accepted ? speak("소원이 수락되었습니다") : speak("소원이 거절되었습니다"),
         description: wish.content,
         fields: [
