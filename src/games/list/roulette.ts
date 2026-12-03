@@ -162,6 +162,9 @@ const roulette = defineGame({
   minPlayers: MIN_SEATS,
   // 몇 명을 받을지는 판마다 다르다. 명령의 「참가인원」 이 판에 실린다.
   maxPlayers: null,
+  // **임시** — 5분 안에 시작 안 해도 판을 접지 않는다. 사람이 모이는 데 오래 걸려서다.
+  // 나중에 관리자/유저 설정이 생기면 거기서 판마다 고르게 하고 이 줄은 뺀다.
+  recruitDeadline: false,
 
   async start(context) {
     const seats = shuffle(context.session.players);

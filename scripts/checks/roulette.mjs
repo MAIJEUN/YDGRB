@@ -384,6 +384,34 @@ console.log("\n=== 8. 도는 중에 종료 ===");
   assert("  └ 멘션으로", result.includes(`<@${P(1)}>`), result.slice(0, 300));
 }
 
+// ── 8-1. 모집 마감 없음 (임시) ─────────────────────────────
+// 룰렛만 5분 안에 시작 안 해도 판을 접지 않는다. 나중에 관리자/유저 설정으로 옮긴다.
+console.log("\n=== 8-1. 모집 마감 없음 (임시) ===");
+{
+  const scheduler = await import(`${DIST}/games/scheduler.js`);
+  const client = makeClient();
+  const LONELY = "222222222222222299";
+  const { session } = await open(client, { seats: 3, channelId: LONELY });
+
+  assert("룰렛은 모집 마감을 끔", roulette.recruitDeadline === false);
+  assert("  └ 판에 마감 시각이 없음", session.closesAt === null, String(session.closesAt));
+  assert("  └ 마감 예약도 안 걸림", !scheduler.reservations().some((r) => r.sessionId === session.id));
+
+  const panel = bodyOf(client.messages.get(session.messageId).payload);
+  assert("  └ 화면에 「마감」 칸이 없음", !panel.includes("**마감**"), panel.slice(0, 400));
+
+  await runner.restoreGames(client);
+  assert(
+    "재시작해도 접히지 않고 모집 중",
+    (await store.getSession(G, session.id))?.phase === "recruiting",
+    "마감이 없다는 것을 「꺼져 있는 동안 지났다」 로 읽으면 안 된다",
+  );
+
+  await runner.stopGame(client, G, session.id, host, HOST);
+  assert("「종료」 로는 접힘", (await store.getSession(G, session.id)) === undefined);
+  scheduler.cancelAllCloses();
+}
+
 // ── 9. 소스 ────────────────────────────────────────────────
 console.log("\n=== 9. 소스 ===");
 {

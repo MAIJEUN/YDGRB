@@ -142,6 +142,14 @@ export interface GameDefinition {
   readonly maxPlayers?: number | null;
 
   /**
+   * 모집 게임만. **false 면 5분 마감이 없다** — 「시작」 이나 「종료」 를 누를 때까지 판이 열려 있다.
+   * 안 적으면 마감이 있다 ([RECRUIT_TIMEOUT_SECONDS](ids.ts)).
+   *
+   * 임시로 둔 스위치다. 나중에 관리자/유저 설정에서 판마다 고르게 되면 그쪽으로 옮긴다.
+   */
+  readonly recruitDeadline?: boolean;
+
+  /**
    * 판이 시작될 때 불린다. 여기서부터는 게임이 알아서 한다.
    *
    * 끝나면 `context.end()` 를 부른다. 기간이 있는 게임은 골격이 `onTimeout` 으로
