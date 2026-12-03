@@ -623,8 +623,9 @@ export const COMMANDS: readonly DebugCommand[] = [
       const guildWide = permissionTable(me?.permissions ?? null);
       const channelWide = permissionTable(here);
 
+      // 아무것도 바꾸지 않고 보여 주기만 한다 — 다 있으면 파랑. 빠진 게 있으면 노랑으로 눈에 띄게.
       return card("권한", user, {
-        status: channelWide.missing.length === 0 ? "success" : "progress",
+        status: channelWide.missing.length === 0 ? "info" : "progress",
         description: speak(`<#${message.channel.id}> 기준입니다.`),
         fields: [
           { name: "여기", value: channelWide.table },
@@ -853,8 +854,9 @@ export const COMMANDS: readonly DebugCommand[] = [
 
       const until = new Date(Date.now() + parsed.seconds * 1000);
 
+      // 읽어 보기만 한다. 아무것도 걸지 않았으므로 파랑이다.
       return card("시간", user, {
-        status: "success",
+        status: "info",
         description: `\`${input}\``,
         fields: [
           { name: "읽은 값", value: `**${count(parsed.seconds)}초** = ${formatDuration(parsed.seconds)}` },
@@ -904,7 +906,8 @@ export const COMMANDS: readonly DebugCommand[] = [
       const added = await allow(message.guild.id, id);
 
       return card("허용", user, {
-        status: added ? "success" : "progress",
+        // 이미 지정돼 있어도 바라던 상태다 — 못 한 것이 아니니 노랑이 아니다.
+        status: "success",
         description: added ? speak(`<@${id}> 님이 디버그를 쓸 수 있습니다.`) : speak(`<@${id}> 님은 이미 지정돼 있어요.`),
         fields: [{ name: "지정된 사람", value: `**${listed.length + (added ? 1 : 0)}명**` }],
       });
@@ -931,7 +934,8 @@ export const COMMANDS: readonly DebugCommand[] = [
       const left = await allowedIds(message.guild.id);
 
       return card("해제", user, {
-        status: removed ? "success" : "progress",
+        // 이미 빠져 있어도 바라던 상태다 — 못 한 것이 아니니 노랑이 아니다.
+        status: "success",
         description: removed ? speak(`<@${id}> 님의 지정을 거뒀습니다.`) : speak(`<@${id}> 님은 지정돼 있지 않았어요.`),
         fields: [
           { name: "지정된 사람", value: `**${left.length}명**` },
