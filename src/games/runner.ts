@@ -452,7 +452,11 @@ async function end(
   host: User,
   result: GameResult | undefined,
 ): Promise<void> {
-  if (finished.has(session.id)) return;
+  // `finished` 는 마무리하는 **동안만** 들고 있다가 풀린다. 그 뒤에 늦게 온 end() —
+  // 시간이 다 된 것과 정답이 동시에 온 퀴즈, 마지막 자리와 마감이 겹친 선착순 — 는
+  // 판이 이미 `live` 에서 빠진 것으로 걸러야 결과가 두 번 나가지 않는다.
+  // 진행 중인 판은 언제나 `live` 에 있으므로(beginPlay 가 넣는다) 여기서 걸러도 놓치는 판이 없다.
+  if (finished.has(session.id) || !live.has(session.id)) return;
   finished.add(session.id);
 
   cancelClose(session.guildId, session.id);
