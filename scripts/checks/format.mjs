@@ -419,9 +419,10 @@ checkView(
   "출헉 — 성공",
   attendance.successView(
     {
-      record: { ...record, keptDate: record.lastDate, shields: 1 },
+      record: { ...record, keptDate: record.lastDate, shields: 1, earned: 3.8 },
       rank: 2,
       attenders: ["444444444444444444", withId.id],
+      gains: { [withId.id]: { before: 0, after: 0.8 } },
       rewards: [{ label: "2위", item: "fragment", amount: 0.75 }],
       shield: null,
     },

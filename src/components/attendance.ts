@@ -11,7 +11,7 @@ import { ACTION, ATTENDANCE, FIELD, MAX_TEXT_LENGTH, MODAL_ID } from "../attenda
 import { renderText } from "../attendance/image.js";
 import { sendShieldNotices } from "../attendance/notify.js";
 import { fragmentsOf, rewardsFor } from "../attendance/rewards.js";
-import { checkIn, getExtra, getToday, topAttender } from "../attendance/store.js";
+import { checkIn, getExtra, getToday, recordGain, topAttender, type Gain } from "../attendance/store.js";
 import {
   EMPTY_BOARD,
   IMAGE_NAME,
@@ -198,6 +198,7 @@ async function submitAnswer(
   const fragments = fragmentsOf(rewards);
 
   let balance: string | undefined;
+  let summary = { record: result.record, attenders: result.attenders, gains: {} as Readonly<Record<string, Gain>> };
   if (fragments > 0) {
     const reason = rewards
       .filter((line) => line.item === "fragment")
@@ -211,15 +212,23 @@ async function submitAnswer(
       // 사람이 사유를 적을 자리가 없는 시스템이라 여기서 대신 남긴다 — 역사에 그대로 나온다.
       { note: { source: "출헉 보상", reason } },
     );
-    if (change.ok) balance = formatBalanceChange(change);
-    else logger.warn(`출헉: 조각을 주지 못했습니다 (${interaction.user.id})`);
+    if (change.ok) {
+      balance = formatBalanceChange(change);
+
+      // 「출헉으로 받은 조각」 과 순위 칸의 「100개 → 101개」 — 실제로 들어간 수로 적는다.
+      const gained = await recordGain(guildId, interaction.user.id, {
+        before: change.before.fragments,
+        after: change.after.fragments,
+      });
+      if (gained !== null) summary = gained;
+    } else logger.warn(`출헉: 조각을 주지 못했습니다 (${interaction.user.id})`);
   }
 
   // 성공은 누른 사람에게만 보인다 (response 기본값이 나만 보기).
   await interaction.reply(
     response(
       successView(
-        { record: result.record, rank: result.rank, attenders: result.attenders, rewards, shield: result.shield },
+        { ...summary, rank: result.rank, rewards, shield: result.shield },
         balance,
         interaction.user,
       ),
@@ -263,7 +272,7 @@ async function refreshBoard(interaction: ComponentInteraction, guildId: string):
   const poster = await interaction.client.users.fetch(today.by).catch(() => null);
   if (poster === null) return;
 
-  const board = { top: await topAttender(guildId), attenders: today.attenders };
+  const board = { top: await topAttender(guildId), attenders: today.attenders, gains: today.gains ?? {} };
 
   await message
     .edit({
