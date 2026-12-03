@@ -92,8 +92,11 @@ export async function openGame(
     openedAt: Date.now(),
     // 모집 게임은 언제 시작될지 모른다. 기간을 들고 있다가 **시작하는 순간** 시계를 건다.
     playSeconds: duration,
+    // 마감을 끈 게임(`recruitDeadline: false`)은 모집에 시계가 없다 — 사람이 시작하거나 접을 때까지.
     closesAt: recruiting
-      ? Date.now() + RECRUIT_TIMEOUT_SECONDS * 1000
+      ? game.recruitDeadline === false
+        ? null
+        : Date.now() + RECRUIT_TIMEOUT_SECONDS * 1000
       : duration === null
         ? null
         : Date.now() + duration * 1000,
@@ -514,7 +517,8 @@ export async function restoreGames(
       continue;
     }
 
-    if (session.closesAt === null || session.closesAt <= Date.now()) {
+    // 마감이 없는 모집(closesAt null)은 그대로 되살린다 — 시계를 걸 것이 없다.
+    if (session.closesAt !== null && session.closesAt <= Date.now()) {
       // 꺼져 있는 동안 5분이 지났다.
       await expireRecruiting(
         client,
