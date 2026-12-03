@@ -18,6 +18,13 @@ interface Loop {
   failures: number;
   /** 끊긴 뒤 늦게 도착한 응답이 다음 단계를 예약하지 못하게 하는 표식. */
   stopped: boolean;
+  /**
+   * 지금 날아가고 있는 역할 요청. 없으면 이미 끝난 Promise.
+   *
+   * 멈춘 뒤 뒷정리가 역할을 빼는데, 그보다 **늦게** 「붙이기」 가 도착하면 역할이 영영
+   * 남는다 — 채팅이 계속 막힌다. 뒷정리는 이것이 끝나기를 기다린 뒤에 뺀다.
+   */
+  inFlight: Promise<void>;
 }
 
 const loops = new Map<string, Loop>();
@@ -30,41 +37,60 @@ export function isLooping(guildId: string, userId: string): boolean {
   return loops.has(key(guildId, userId));
 }
 
-/** 반복을 멈춘다. 역할을 빼는 것은 호출부(뒷정리)가 한다. */
-export function stopLoop(guildId: string, userId: string): void {
+/**
+ * 반복을 멈춘다. 역할을 빼는 것은 호출부(뒷정리)가 한다.
+ *
+ * 돌려주는 Promise 는 **이미 보낸 역할 요청**이 끝나는 때다 — 뒷정리는 이것을 기다린 뒤에
+ * 역할을 빼야 한다. 기다릴 필요가 없으면 버려도 된다.
+ */
+export function stopLoop(guildId: string, userId: string): Promise<void> {
   const id = key(guildId, userId);
   const loop = loops.get(id);
-  if (loop === undefined) return;
+  if (loop === undefined) return Promise.resolve();
 
   loop.stopped = true;
   clearTimeout(loop.timer);
   loops.delete(id);
+  return loop.inFlight;
 }
 
 export function startLoop(client: Client, guildId: string, userId: string, roleId: string): void {
-  stopLoop(guildId, userId);
+  // 다시 거는 것이라 기다리지 않는다 — 새 반복이 곧 붙였다 뺐다 하며 덮어쓴다.
+  void stopLoop(guildId, userId);
 
   const id = key(guildId, userId);
-  const loop: Loop = { timer: setTimeout(() => {}, 0), failures: 0, stopped: false };
+  const loop: Loop = {
+    timer: setTimeout(() => {}, 0),
+    failures: 0,
+    stopped: false,
+    inFlight: Promise.resolve(),
+  };
   loops.set(id, loop);
 
   const step = async (attach: boolean): Promise<void> => {
     if (loop.stopped) return;
 
-    try {
+    const request = (async (): Promise<void> => {
       const guild = await client.guilds.fetch(guildId);
       const member = await guild.members.fetch(userId);
 
+      // 조회하는 사이에 멈췄으면 보내지 않는다 — 뒷정리가 뺀 역할을 도로 붙이게 된다.
+      if (loop.stopped) return;
+
       if (attach) await member.roles.add(roleId, "타살버 — 채팅 막기");
       else await member.roles.remove(roleId, "타살버 — 잠깐 풀기");
+    })();
+    loop.inFlight = request.catch(() => undefined);
 
+    try {
+      await request;
       loop.failures = 0;
     } catch (error) {
       loop.failures += 1;
 
       if (loop.failures >= MAX_FAILURES) {
         logger.warn(`타살버: 역할 반복을 포기합니다 (${id}) — ${String(error)}`);
-        stopLoop(guildId, userId);
+        void stopLoop(guildId, userId);
         return;
       }
 

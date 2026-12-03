@@ -95,7 +95,8 @@ async function finish(
   releasedBy: string | null,
 ): Promise<boolean> {
   timers.delete(key(guildId, userId));
-  stopLoop(guildId, userId);
+  // 이미 보낸 「붙이기」 가 뒷정리보다 늦게 도착하지 않게, 끝나기를 기다린다.
+  await stopLoop(guildId, userId);
 
   const state = await takeState(guildId, userId);
   if (state === undefined) return false;
@@ -140,8 +141,10 @@ async function cleanUp(
     const member = await guild.members.fetch(userId).catch(() => null);
     if (member === null) return;
 
+    // 캐시를 보고 거르지 않는다. 반복이 방금 붙인 역할은 게이트웨이 이벤트가 오기 전까지
+    // 캐시에 없어서, 거르면 역할이 영영 남는다. 없는 역할을 빼는 요청은 아무 일도 안 한다.
     const roleId = await getRoleId(guildId);
-    if (roleId !== null && member.roles.cache.has(roleId)) {
+    if (roleId !== null) {
       await member.roles.remove(roleId, "타살버 종료").catch((error: unknown) => {
         logger.warn(`타살버: 역할을 빼지 못했습니다 (${userId})`, error);
       });
