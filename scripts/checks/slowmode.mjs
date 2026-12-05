@@ -62,7 +62,7 @@ console.log("\n=== 3. 0은 해제 ===");
 console.log("\n=== 4. 한계 ===");
 assert("디스코드 한계는 여섯 시간", MAX_SLOWMODE_SECONDS === 6 * 60 * 60, String(MAX_SLOWMODE_SECONDS));
 assert("  └ 안내에도 그 값이", option.description.includes(formatDuration(MAX_SLOWMODE_SECONDS)), option.description);
-assert("  └ 넘으면 막음", source.includes("parsed.seconds > MAX_SLOWMODE_SECONDS"));
+assert("  └ 넘으면 여섯 시간으로 줄임", source.includes("Math.min(parsed.seconds, MAX_SLOWMODE_SECONDS)"));
 assert(
   "  └ 한계를 손으로 적지 않음",
   source.includes("formatDuration(MAX_SLOWMODE_SECONDS)"),
