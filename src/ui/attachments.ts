@@ -45,9 +45,15 @@ function withSuffix(name: string, index: number): string {
   return dot <= 0 ? `${name}_${index}` : `${name.slice(0, dot)}_${index}${name.slice(dot)}`;
 }
 
-/** 모달 제출로 받은 파일 목록을 겹치지 않는 이름으로 정리한다. */
+/**
+ * 받은 파일 목록을 겹치지 않는 이름으로 정리한다.
+ *
+ * 모달 제출로 온 묶음(Collection)도, 슬래시 옵션으로 온 것을 모은 배열도 받는다. 둘을
+ * 합칠 때는 **합친 뒤에** 한 번에 넣어야 한다 — 따로 정리하면 `image.png` 가 둘 생겨
+ * `attachment://` 가 어느 것을 가리키는지 흐려진다.
+ */
 export function prepareUploads(
-  uploaded: ReadonlyCollection<Snowflake, Attachment> | null,
+  uploaded: ReadonlyCollection<Snowflake, Attachment> | readonly Attachment[] | null,
 ): Attached[] {
   if (uploaded === null) return [];
 

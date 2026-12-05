@@ -61,3 +61,6 @@ export const MAX_TITLE_LENGTH = 60;
 
 /** 모든 게임 명령에 붙는 제목 칸의 이름. */
 export const TITLE_OPTION = "제목";
+
+/** 그림을 붙일 수 있는 게임 명령의 그림 칸 이름. 퀴즈 모달의 「그림」 칸과 같은 이름이다. */
+export const IMAGE_OPTION = "그림";

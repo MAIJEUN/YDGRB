@@ -2,6 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 import type { MessageActionRowComponentBuilder } from "discord.js";
 
 import { customId } from "../../types.js";
+import type { Attached } from "../../ui/attachments.js";
 import type { ResponseField } from "../../ui/response.js";
 import { defineGame } from "../types.js";
 import type { GameSession } from "../types.js";
@@ -66,14 +67,21 @@ interface Race {
   readonly target: number;
   /** 누른 순서대로. 앞이 1번째다. */
   readonly pressed: string[];
+  /** 판에 붙인 그림 — 경품 사진 같은 것. 시작 화면에 걸린다. */
+  readonly media: readonly Attached[];
   done: boolean;
 }
 
 const races = new Map<string, Race>();
 
-/** 판을 열 때 방식과 목표를 맡겨 둔다. */
-export function keepRace(sessionId: string, mode: RaceMode, target: number): void {
-  races.set(sessionId, { mode, target, pressed: [], done: false });
+/** 판을 열 때 방식과 목표(그리고 붙일 그림)를 맡겨 둔다. */
+export function keepRace(
+  sessionId: string,
+  mode: RaceMode,
+  target: number,
+  media: readonly Attached[] = [],
+): void {
+  races.set(sessionId, { mode, target, pressed: [], media, done: false });
 }
 
 export function raceOf(sessionId: string): Race | undefined {
@@ -175,6 +183,14 @@ export default defineGame({
     if (!races.has(context.session.id)) {
       void context.end({ status: "failure", description: speak("판을 잃어버렸습니다.") });
     }
+  },
+
+  /**
+   * 판에 붙인 그림. 다 차서 화면을 갈아 끼울 때도 같은 것을 가리킨다 — 이미 올라간
+   * 첨부는 그대로 남으므로 다시 올리지 않는다.
+   */
+  media(session) {
+    return races.get(session.id)?.media ?? [];
   },
 
   /** 끝난 판에는 버튼을 남기지 않는다 — 눌러도 아무 일이 없으면 헷갈린다. */
