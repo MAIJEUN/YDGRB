@@ -121,23 +121,8 @@ export default defineCommand({
         return;
       }
 
-      // 7초마다 역할을 넣었다 뺐다 하므로 오래 걸면 요청이 끝없이 나간다.
-      if (parsed.seconds > MAX_SECONDS) {
-        await interaction.reply(
-          response({
-            status: "failure",
-            title: speak("기간이 너무 깁니다"),
-            description: speak(`타살버는 최대 **${formatDuration(MAX_SECONDS)}** 까지만 걸 수 있어요. 역할을 계속 넣었다 뺐다 하기 때문입니다.`),
-            fields: [
-              { name: "입력한 값", value: `\`${rawDuration}\` (${formatDuration(parsed.seconds)})` },
-            ],
-            user: interaction.user,
-          }),
-        );
-        return;
-      }
-
-      seconds = parsed.seconds;
+      // 7초마다 역할을 넣었다 뺐다 하므로 오래 걸면 요청이 끝없이 나간다. 넘으면 1일로 건다.
+      seconds = Math.min(parsed.seconds, MAX_SECONDS);
     }
 
     const reason = readReason(interaction);
