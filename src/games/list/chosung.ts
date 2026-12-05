@@ -20,7 +20,7 @@ import { defineGame } from "../types.js";
 
 export const CHOSUNG = "chosung";
 
-/** customId: `chosung:new` */
+/** customId: `chosung:new[:<그림 열쇠>]` */
 export const ACTION = { open: "new" } as const;
 
 export const FIELD = {
@@ -33,12 +33,16 @@ export const FIELD = {
 /** 초성으로 바꾸면 글자 수는 그대로다. 한 줄에 들어갈 만큼만 받는다. */
 export const MAX_TEXT_LENGTH = 60;
 
-export function chosungModal(): ModalBuilder {
+/**
+ * `stashKey` — 슬래시 옵션으로 붙인 그림을 맡겨 둔 열쇠. 있으면 customId 에 싣는다
+ * (`chosung:new:<열쇠>`). 모달 핸들러가 그걸로 그림을 꺼낸다.
+ */
+export function chosungModal(stashKey?: string): ModalBuilder {
   const row = (input: TextInputBuilder): ActionRowBuilder<TextInputBuilder> =>
     new ActionRowBuilder<TextInputBuilder>().addComponents(input);
 
   return new ModalBuilder()
-    .setCustomId(customId(CHOSUNG, ACTION.open))
+    .setCustomId(customId(CHOSUNG, ACTION.open, ...(stashKey === undefined ? [] : [stashKey])))
     .setTitle("초성퀴즈")
     .addComponents(
       row(

@@ -71,7 +71,11 @@ const command = (await collectCommands()).find((c) => c.data.name === "초성퀴
 assert("/초성퀴즈 등록됨", command !== undefined);
 
 const json = command.data.toJSON();
-assert("옵션이 하나도 없음", (json.options ?? []).length === 0, JSON.stringify(json.options));
+assert(
+  "옵션은 그림 하나뿐 (첨부 · 선택)",
+  (json.options ?? []).length === 1 && json.options[0].name === "그림" && json.options[0].type === 11 && json.options[0].required !== true,
+  JSON.stringify(json.options),
+);
 assert("  └ 서버 전용", JSON.stringify(json.contexts) === "[0]", JSON.stringify(json.contexts));
 
 const modal = chosungModal().toJSON();
@@ -79,6 +83,7 @@ const modal = chosungModal().toJSON();
 const fields = modal.components.map((part) => (part.type === 18 ? part.component : part.components[0]));
 
 assert("모달로 받음", modal.custom_id === "chosung:new", modal.custom_id);
+assert("  └ 그림 열쇠가 있으면 customId 에 실음", chosungModal("123").toJSON().custom_id === "chosung:new:123");
 assert(
   "  └ 칸은 텍스트·기간·제목·그림",
   fields.map((f) => f.custom_id).join(",") === "text,duration,title,images",

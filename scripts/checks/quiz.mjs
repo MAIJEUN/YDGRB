@@ -39,8 +39,12 @@ assert("/퀴즈 등록됨", command !== undefined);
 const json = command.data.toJSON();
 
 // 디스코드는 슬래시 커맨드에 넣은 값을 채널에 그대로 보여 준다.
-// 정답을 옵션으로 받으면 명령을 친 순간 모두가 답을 본다.
-assert("옵션이 하나도 없음", (json.options ?? []).length === 0, JSON.stringify(json.options));
+// 정답을 옵션으로 받으면 명령을 친 순간 모두가 답을 본다. 그림만은 어차피 화면에 걸리므로 옵션으로도 받는다.
+assert(
+  "옵션은 그림 하나뿐 (첨부 · 선택)",
+  (json.options ?? []).length === 1 && json.options[0].name === "그림" && json.options[0].type === 11 && json.options[0].required !== true,
+  JSON.stringify(json.options),
+);
 assert("  └ 서버 전용", JSON.stringify(json.contexts) === "[0]", JSON.stringify(json.contexts));
 
 const modal = quizModal().toJSON();
@@ -48,6 +52,25 @@ const modal = quizModal().toJSON();
 const fields = modal.components.map((part) => (part.type === 18 ? part.component : part.components[0]));
 
 assert("모달로 받음", modal.custom_id === "quiz:new", modal.custom_id);
+assert("  └ 그림 열쇠가 있으면 customId 에 실음", quizModal("123").toJSON().custom_id === "quiz:new:123");
+
+// 슬래시 옵션으로 붙인 그림은 모달 제출까지 맡아 둔다.
+{
+  const photo = (id, name) => ({ id, name, url: `https://cdn.example/${id}/${name}`, size: 1, contentType: "image/png" });
+  assert("맡길 것이 없으면 열쇠도 없음", answer.stashImages("k0", []) === undefined);
+  const key = answer.stashImages("k1", [photo("1", "image.png")]);
+  assert("  └ 있으면 열쇠를 줌", key === "k1", String(key));
+
+  // 모달에서도 같은 이름으로 올렸다 — 합친 뒤 이름을 정리해야 겹치지 않는다.
+  const uploaded = new Map([["2", photo("2", "image.png")]]);
+  const fake = { fields: { getUploadedFiles: () => uploaded } };
+  const images = answer.readImages(fake, key);
+  assert("옵션 그림이 앞, 모달 그림이 뒤", images.length === 2 && images[0].url.includes("/1/") && images[1].url.includes("/2/"), JSON.stringify(images));
+  assert("  └ 이름이 겹치지 않음", new Set(images.map((i) => i.name)).size === 2, images.map((i) => i.name).join());
+  assert("  └ 한 번 꺼내면 지움", answer.takeStashed("k1").length === 0);
+  assert("열쇠 없이 열면 모달 그림만", answer.readImages(fake).length === 1);
+  assert("  └ 시간이 지난 열쇠면 모달 그림만", answer.readImages(fake, "없음").length === 1);
+}
 assert(
   "  └ 칸은 문제·정답·기간·제목·그림",
   fields.map((f) => f.custom_id).join(",") === "question,answer,duration,title,images",

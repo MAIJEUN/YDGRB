@@ -9,7 +9,7 @@ import { speak } from "../ui/tone.js";
 /**
  * 퀴즈 모달 — 여기서 판이 열린다.
  *
- * customId 규칙: `quiz:new`
+ * customId 규칙: `quiz:new[:<그림 열쇠>]` — 열쇠는 `/퀴즈 그림:` 으로 붙인 그림을 맡겨 둔 자리
  *
  * 모달에 적은 값은 **친 사람에게만** 보인다. 정답이 채널에 새지 않게 하는 것이
  * 모달을 쓰는 유일한 이유다.
@@ -46,7 +46,7 @@ export default defineComponentHandler({
       // 시작하기 전에 맡긴다 — 시작한 뒤에 맡기면 그 사이에 들어온 답을 놓친다.
       // 그림도 같이 맡긴다. 첫 화면에 붙어야 하므로 화면을 만들기 전이어야 한다.
       prepare: (sessionId) => {
-        keepAnswer(sessionId, answer, readImages(interaction));
+        keepAnswer(sessionId, answer, readImages(interaction, args[1]));
       },
     });
   },
