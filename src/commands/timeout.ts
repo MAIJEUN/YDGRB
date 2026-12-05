@@ -128,21 +128,8 @@ export default defineCommand({
         return;
       }
 
-      // parseDuration 은 365일까지 받지만 타임아웃은 28일이 한계다.
-      if (parsed.seconds > MAX_TIMEOUT_SECONDS) {
-        await interaction.reply(
-          response({
-            status: "failure",
-            title: speak("기간이 너무 깁니다"),
-            description: speak(`타임아웃은 최대 **${formatDuration(MAX_TIMEOUT_SECONDS)}** 까지만 걸 수 있어요.`),
-            fields: [{ name: "입력한 값", value: `\`${rawDuration}\` (${formatDuration(parsed.seconds)})` }],
-            user: interaction.user,
-          }),
-        );
-        return;
-      }
-
-      seconds = parsed.seconds;
+      // parseDuration 은 365일까지 받지만 타임아웃은 28일이 한계다. 넘으면 28일로 건다.
+      seconds = Math.min(parsed.seconds, MAX_TIMEOUT_SECONDS);
     }
 
     const reason = readReason(interaction);
