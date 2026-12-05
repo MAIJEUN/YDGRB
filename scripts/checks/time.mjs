@@ -71,18 +71,25 @@ for (const [input, reason] of [
   ["1주일", "invalid"],
   ["하루", "invalid"],
   ["1일!", "invalid"],
-  ["366일", "tooLong"],
-  ["9999시간", "tooLong"],
 ]) {
   const parsed = parseDuration(input);
   assert(`\`${input}\` → ${reason}`, !parsed.ok && parsed.reason === reason, JSON.stringify(parsed));
 }
 
 assert("365일까지는 받음", parseDuration("365일").ok);
+// 한계를 넘으면 거절하지 않고 한계까지 줄여 받는다.
+for (const input of ["366일", "9999시간", "9".repeat(400)]) {
+  const parsed = parseDuration(input);
+  assert(
+    `\`${input.length > 20 ? `${input.slice(0, 8)}…` : input}\` → 365일로 줄임`,
+    parsed.ok && parsed.seconds === MAX_DURATION_SECONDS,
+    JSON.stringify(parsed),
+  );
+}
 assert("  └ 한계가 365일", MAX_DURATION_SECONDS === 365 * DAY, String(MAX_DURATION_SECONDS));
 
 console.log("\n=== 3. 사유 문구 ===");
-for (const reason of ["empty", "zero", "invalid", "tooLong"]) {
+for (const reason of ["empty", "zero", "invalid"]) {
   const text = describeDurationError(reason);
   assert(`${reason} 에 안내가 있음`, typeof text === "string" && text.length > 0, String(text));
 }

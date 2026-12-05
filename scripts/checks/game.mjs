@@ -196,7 +196,10 @@ assert("방식은 두 가지뿐", new Set(registry.allGames().map((g) => g.mode)
   assert("  └ 하루가 넘는 기간도 받음", command.checkDuration("2일", host).ok === true);
   assert("  └ 30일도", command.checkDuration("30일", host).ok === true);
   assert("  └ 9초는 막음", command.checkDuration("9초", host).ok === false);
-  assert("  └ 366일은 막음", command.checkDuration("366일", host).ok === false);
+  {
+    const long = command.checkDuration("366일", host);
+    assert("  └ 366일은 365일로 줄여 받음", long.ok === true && long.seconds === command.MAX_GAME_SECONDS, JSON.stringify(long));
+  }
 }
 
 assert("모집 마감은 5분", ids.RECRUIT_TIMEOUT_SECONDS === 5 * 60, String(ids.RECRUIT_TIMEOUT_SECONDS));
