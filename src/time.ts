@@ -17,7 +17,7 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** 안전장치 — 이보다 긴 기간은 받지 않는다. */
+/** 안전장치 — 이보다 길게 적으면 이 값으로 줄인다. */
 export const MAX_DURATION_SECONDS = 365 * DAY;
 
 const UNIT_SECONDS: Record<string, number> = {
@@ -53,13 +53,17 @@ const TOKEN =
 
 export type DurationResult =
   | { readonly ok: true; readonly seconds: number }
-  | { readonly ok: false; readonly reason: "empty" | "invalid" | "zero" | "tooLong" };
+  | { readonly ok: false; readonly reason: "empty" | "invalid" | "zero" };
 
 /**
  * 사람이 적은 기간을 초로 바꾼다.
  *
  * 알 수 없는 글자가 섞여 있으면 조용히 무시하지 않고 형식 오류로 돌려준다 —
  * `1일 4시간` 을 `1일 4시` 로 잘못 읽어 엉뚱한 시간에 풀리는 것이 더 나쁘다.
+ *
+ * 너무 길게 적은 것은 거절하지 않고 [MAX_DURATION_SECONDS] 로 줄인다 — 뜻은 분명하니
+ * 다시 적게 하는 것보다 한계까지 걸어 주는 편이 낫다. 쓰는 곳마다 한계가 따로 있으면
+ * 거기서 한 번 더 줄인다 (타임아웃 28일 같은).
  */
 export function parseDuration(input: string): DurationResult {
   const text = input.trim().toLowerCase();
@@ -75,8 +79,9 @@ export function parseDuration(input: string): DurationResult {
     // 토큰 사이에 공백 말고 다른 게 있으면 입력이 잘못된 것이다.
     if (text.slice(cursor, index).trim() !== "") return { ok: false, reason: "invalid" };
 
+    // 자릿수가 아주 많으면 Infinity 가 된다. 그래도 뜻은 「아주 길게」 이므로 아래에서 줄인다.
     const amount = Number.parseInt(match[1] ?? "", 10);
-    if (!Number.isFinite(amount)) return { ok: false, reason: "invalid" };
+    if (Number.isNaN(amount)) return { ok: false, reason: "invalid" };
 
     // 단위를 안 적었으면 초.
     const unit = match[2];
@@ -90,9 +95,8 @@ export function parseDuration(input: string): DurationResult {
 
   if (!found || text.slice(cursor).trim() !== "") return { ok: false, reason: "invalid" };
   if (total <= 0) return { ok: false, reason: "zero" };
-  if (total > MAX_DURATION_SECONDS) return { ok: false, reason: "tooLong" };
 
-  return { ok: true, seconds: total };
+  return { ok: true, seconds: Math.min(total, MAX_DURATION_SECONDS) };
 }
 
 /** 형식 오류를 사람이 읽을 수 있게. */
@@ -102,8 +106,6 @@ export function describeDurationError(reason: Exclude<DurationResult, { ok: true
       return speak("기간을 입력해 주세요.");
     case "zero":
       return speak("기간은 0보다 커야 해요.");
-    case "tooLong":
-      return speak("기간이 너무 깁니다. 365일 이내로 적어 주세요.");
     case "invalid":
       return speak("기간 형식을 알 수 없어요. `1일 4시간 45초` 처럼 적거나, 숫자만 쓰면 초로 봅니다 (`64` = 1분 4초).");
   }
