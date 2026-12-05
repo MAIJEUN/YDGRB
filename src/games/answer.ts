@@ -1,5 +1,5 @@
 import { FileUploadBuilder, LabelBuilder } from "discord.js";
-import type { ModalSubmitInteraction } from "discord.js";
+import type { Attachment, ModalSubmitInteraction } from "discord.js";
 
 import { prepareUploads } from "../ui/attachments.js";
 import type { Attached } from "../ui/attachments.js";
@@ -116,9 +116,42 @@ export function imageField(): LabelBuilder {
     );
 }
 
-/** 모달 제출에서 그림을 꺼낸다. 안 올렸으면 빈 배열. */
-export function readImages(interaction: ModalSubmitInteraction): Attached[] {
-  return prepareUploads(interaction.fields.getUploadedFiles(IMAGE_FIELD));
+/**
+ * 슬래시 옵션(`/퀴즈 그림:`)으로 붙인 그림을 모달 제출까지 맡아 둔다.
+ *
+ * 명령과 모달 제출은 서로 다른 인터랙션이라 옵션 값이 모달로 따라가지 않는다. 그래서
+ * 명령의 인터랙션 id 를 열쇠로 메모리에 두고, 모달의 customId 에 그 열쇠를 싣는다.
+ * 모달을 닫아 버리면 꺼낼 사람이 없으므로 시간이 지나면 저절로 지운다.
+ */
+const STASH_MS = 15 * 60 * 1000;
+const stashed = new Map<string, readonly Attachment[]>();
+
+/** 맡긴다. 맡길 것이 없으면 열쇠도 없다 (undefined). */
+export function stashImages(key: string, files: readonly Attachment[]): string | undefined {
+  if (files.length === 0) return undefined;
+
+  stashed.set(key, files);
+  setTimeout(() => stashed.delete(key), STASH_MS).unref();
+  return key;
+}
+
+/** 꺼낸다. 한 번 꺼내면 지운다. 없거나 시간이 지났으면 빈 배열. */
+export function takeStashed(key: string | undefined): readonly Attachment[] {
+  if (key === undefined || key === "") return [];
+
+  const files = stashed.get(key) ?? [];
+  stashed.delete(key);
+  return files;
+}
+
+/**
+ * 모달 제출에서 그림을 꺼낸다. 안 올렸으면 빈 배열.
+ *
+ * 슬래시 옵션으로 맡겨 둔 것이 있으면 **앞에** 붙인다. 이름 정리는 합친 뒤 한 번에 한다.
+ */
+export function readImages(interaction: ModalSubmitInteraction, stashKey?: string): Attached[] {
+  const uploaded = interaction.fields.getUploadedFiles(IMAGE_FIELD);
+  return prepareUploads([...takeStashed(stashKey), ...(uploaded?.values() ?? [])]);
 }
 
 export const answerGame: Pick<

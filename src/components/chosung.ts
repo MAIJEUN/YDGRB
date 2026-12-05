@@ -10,7 +10,7 @@ import { speak } from "../ui/tone.js";
 /**
  * 초성퀴즈 모달 — 여기서 판이 열린다.
  *
- * customId 규칙: `chosung:new`
+ * customId 규칙: `chosung:new[:<그림 열쇠>]` — 열쇠는 `/초성퀴즈 그림:` 으로 붙인 그림을 맡겨 둔 자리
  *
  * 받은 글자를 초성으로 바꿔 **문제**로 띄우고, 원래 글자를 **정답**으로 맡긴다.
  * 화면에는 초성만 나가고 원래 글자는 판이 끝날 때 처음 공개된다.
@@ -49,7 +49,7 @@ export default defineComponentHandler({
       // 시작하기 전에 맡긴다 — 시작한 뒤에 맡기면 그 사이에 들어온 답을 놓친다.
       // 그림도 같이 맡긴다. 첫 화면에 붙어야 하므로 화면을 만들기 전이어야 한다.
       prepare: (sessionId) => {
-        keepAnswer(sessionId, text, readImages(interaction));
+        keepAnswer(sessionId, text, readImages(interaction, args[1]));
       },
     });
   },

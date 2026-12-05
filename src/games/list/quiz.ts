@@ -23,7 +23,7 @@ import { speak } from "../../ui/tone.js";
 
 export const QUIZ = "quiz";
 
-/** customId: `quiz:new` */
+/** customId: `quiz:new[:<그림 열쇠>]` */
 export const ACTION = { open: "new" } as const;
 
 export const FIELD = {
@@ -37,12 +37,16 @@ export const FIELD = {
 export const MAX_QUESTION_LENGTH = 300;
 export const MAX_ANSWER_LENGTH = 100;
 
-export function quizModal(): ModalBuilder {
+/**
+ * `stashKey` — 슬래시 옵션으로 붙인 그림을 맡겨 둔 열쇠. 있으면 customId 에 싣는다
+ * (`quiz:new:<열쇠>`). 모달 핸들러가 그걸로 그림을 꺼낸다.
+ */
+export function quizModal(stashKey?: string): ModalBuilder {
   const row = (input: TextInputBuilder): ActionRowBuilder<TextInputBuilder> =>
     new ActionRowBuilder<TextInputBuilder>().addComponents(input);
 
   return new ModalBuilder()
-    .setCustomId(customId(QUIZ, ACTION.open))
+    .setCustomId(customId(QUIZ, ACTION.open, ...(stashKey === undefined ? [] : [stashKey])))
     .setTitle("퀴즈")
     .addComponents(
       row(
