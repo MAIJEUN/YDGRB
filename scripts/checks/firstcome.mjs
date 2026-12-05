@@ -35,7 +35,7 @@ assert("/선착순 등록됨", command !== undefined);
 const json = command.data.toJSON();
 const options = json.options ?? [];
 
-assert("옵션은 종류·값·제목", options.map((o) => o.name).join(",") === "종류,값,제목", options.map((o) => o.name).join(","));
+assert("옵션은 종류·값·제목·그림", options.map((o) => o.name).join(",") === "종류,값,제목,그림", options.map((o) => o.name).join(","));
 assert("  └ 종류는 필수", options[0]?.required === true);
 assert(
   "  └ 고르는 것은 n명 · n번째",
@@ -50,6 +50,7 @@ assert(
   `${options[1]?.min_value}~${options[1]?.max_value}`,
 );
 assert("  └ 제목은 선택 (형식이 정한 칸)", options[2]?.required !== true);
+assert("  └ 그림은 첨부 (선택)", options[3]?.type === 11 && options[3]?.required !== true, JSON.stringify(options[3]));
 assert("  └ 서버 전용", JSON.stringify(json.contexts) === "[0]", JSON.stringify(json.contexts));
 
 // ── 2. 기본값 ──────────────────────────────────────────────
@@ -317,6 +318,25 @@ console.log("\n=== 8. 시간 만료 ===");
   const result = bodyOf(client.sent.at(-1).payload);
   assert("n번째에 못 닿으면 이긴 사람 없음", result.includes(speak("아무도 채우지 못했습니다")), result);
   assert("  └ 한 명만 눌렀으면 순위 칸 없음", !result.includes("**순위**"), result);
+}
+
+// ── 8-1. 그림 ──────────────────────────────────────────────
+console.log("\n=== 8-1. 그림 ===");
+{
+  const photo = { name: "prize.png", url: "https://cdn.example/prize.png", size: 10, contentType: "image/png" };
+  race.keepRace("img", race.MODE.count, 1, [photo]);
+  const fake = { id: "img", title: null, name: "선착순 1명", body: null, closesAt: null, phase: "playing" };
+  const view = views.startedView(firstcome, fake, host);
+
+  assert("붙인 그림이 시작 화면에 걸림", (view.images ?? []).join() === "attachment://prize.png", JSON.stringify(view.images));
+  assert("  └ 함께 올림", (view.uploads ?? []).length === 1);
+
+  race.keepRace("noimg", race.MODE.count, 1);
+  const plain = views.startedView(firstcome, { ...fake, id: "noimg" }, host);
+  assert("안 붙였으면 그림 없음", (plain.images ?? []).length === 0 && (plain.uploads ?? []).length === 0);
+
+  race.dropRace("img");
+  race.dropRace("noimg");
 }
 
 // ── 9. 제목 ────────────────────────────────────────────────

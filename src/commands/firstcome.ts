@@ -1,6 +1,6 @@
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
 
-import { openGameHere, readTitle, titleOption } from "../games/command.js";
+import { imageOption, openGameHere, readImage, readTitle, titleOption } from "../games/command.js";
 import firstcome, {
   DEFAULT_TARGET,
   MAX_TARGET,
@@ -13,12 +13,13 @@ import firstcome, {
   raceName,
 } from "../games/list/firstcome.js";
 import { refusedView } from "../games/views.js";
+import { prepareUploads } from "../ui/attachments.js";
 import { response } from "../ui/response.js";
 import { defineCommand } from "../types.js";
 import { speak } from "../ui/tone.js";
 
 /**
- * `/선착순 [종류] [값] [제목]`
+ * `/선착순 [종류] [값] [제목] [그림]`
  *
  * 여기는 감출 것이 없어 옵션으로 받는다 — 방식과 목표는 어차피 제목에 그대로 실린다.
  * (퀴즈처럼 정답이 끼어 있으면 모달이어야 한다.)
@@ -48,7 +49,9 @@ export default defineCommand({
         .setMinValue(MIN_TARGET)
         .setMaxValue(MAX_TARGET),
     )
-    .addStringOption(titleOption),
+    .addStringOption(titleOption)
+    // 경품 사진 같은 것. 시작 화면에 붙는다.
+    .addAttachmentOption(imageOption),
 
   async execute(interaction) {
     const mode = interaction.options.getString(OPTION.mode, true);
@@ -68,7 +71,7 @@ export default defineCommand({
       durationSeconds: RACE_SECONDS,
       // 화면을 만들기 전에 맡긴다 — 여는 순간 누가 누를 수 있고, 첫 화면에 버튼이 붙어야 한다.
       prepare: (sessionId) => {
-        keepRace(sessionId, mode, target);
+        keepRace(sessionId, mode, target, prepareUploads(readImage(interaction)));
       },
     });
   },

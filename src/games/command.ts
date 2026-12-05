@@ -3,6 +3,8 @@ import type {
   ChatInputCommandInteraction,
   Client,
   ModalSubmitInteraction,
+  Attachment,
+  SlashCommandAttachmentOption,
   SlashCommandStringOption,
   User,
 } from "discord.js";
@@ -15,7 +17,7 @@ import {
 } from "../time.js";
 import { channelMessage, messageLink, response } from "../ui/response.js";
 import type { MessageOptions } from "../ui/response.js";
-import { MAX_TITLE_LENGTH, TITLE_OPTION } from "./ids.js";
+import { IMAGE_OPTION, MAX_TITLE_LENGTH, TITLE_OPTION } from "./ids.js";
 import { keepPending, type PendingOpen } from "./pending.js";
 import { getGame } from "./registry.js";
 import { attach, openGame } from "./runner.js";
@@ -65,6 +67,22 @@ export function normalizeTitle(raw: string | null | undefined): string | null {
 /** 슬래시 옵션에서 제목을 읽는다. */
 export function readTitle(interaction: ChatInputCommandInteraction): string | null {
   return normalizeTitle(interaction.options.getString(TITLE_OPTION));
+}
+
+/**
+ * 슬래시 옵션으로 받는 그림 — `.addAttachmentOption(imageOption)`
+ *
+ * 판 화면(시작 화면)에 그대로 붙는다. 경품 사진이나 문제 그림 같은 것.
+ * 그림은 어차피 판에 걸리므로 옵션으로 받아도 새는 것이 없다 (정답과 다르다).
+ */
+export function imageOption(option: SlashCommandAttachmentOption): SlashCommandAttachmentOption {
+  return option.setName(IMAGE_OPTION).setDescription("판에 붙일 그림 · 선택");
+}
+
+/** 슬래시 옵션에서 그림을 읽는다. 안 붙였으면 빈 배열. */
+export function readImage(interaction: ChatInputCommandInteraction): Attachment[] {
+  const file = interaction.options.getAttachment(IMAGE_OPTION);
+  return file === null ? [] : [file];
 }
 
 /**
