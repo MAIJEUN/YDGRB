@@ -43,7 +43,7 @@ export const MIN_TARGET = 1;
 export const MAX_TARGET = 100;
 
 /**
- * 눌린 사람을 늘어놓는 최대 인원. 넘치면 최근 것부터 잘라 보여 준다.
+ * 순위에 늘어놓는 최대 인원. 넘치면 이긴 사람 쪽 열 줄만 남긴다.
  *
  * **끝났을 때만** 보여 준다 — 도는 동안 순위표를 띄우면 남이 누른 것을 보고 눈치를 본다.
  */
@@ -118,25 +118,29 @@ export function winnersOf(race: Race): string[] {
 }
 
 /**
- * 눌린 순서 — **늦게 누른 사람이 위**로 최대 10명.
+ * 순위 — **먼저 누른 사람이 위**로 최대 10명.
  *
- *   `4번째` @…
- *   `3번째` @…
+ *   `1위` @…
+ *   `2위` @…
  *
- * 번째에 인라인 코드를 씌워 칸처럼 보이게 한다. 코드블록으로 통째로 감싸면 한 덩어리로
+ * 순위에 인라인 코드를 씌워 칸처럼 보이게 한다. 코드블록으로 통째로 감싸면 한 덩어리로
  * 보기는 좋지만 **그 안에서는 멘션이 `<@123…>` 날것으로 나온다** — 유저는 언제나
  * 멘션이라는 규칙과 부딪히므로 쓸 수 없다.
  *
- * 마지막에 누른 사람이 맨 위다. 판이 끝난 뒤 결과 화면에만 나간다.
+ * 열 명을 넘으면 **이긴 사람이 보이는 쪽**을 남긴다 — n명은 앞의 열 명(그 뒤는 수로),
+ * n번째는 끝의 열 명(그 앞은 수로). 50번째 판에서 1~10위만 보이면 정작 당첨자가 빠진다.
+ * 판이 끝난 뒤 결과 화면에만 나간다.
  */
 export function pressBoard(race: Race): string {
   if (race.pressed.length === 0) return "아직 없음";
 
-  return race.pressed
-    .map((userId, index) => `\`${index + 1}번째\` <@${userId}>`)
-    .slice(-MAX_SHOWN_PRESSES)
-    .reverse()
-    .join("\n");
+  const lines = race.pressed.map((userId, index) => `\`${index + 1}위\` <@${userId}>`);
+  const hidden = lines.length - MAX_SHOWN_PRESSES;
+  if (hidden <= 0) return lines.join("\n");
+
+  return race.mode === MODE.count
+    ? [...lines.slice(0, MAX_SHOWN_PRESSES), `_외 ${hidden}명_`].join("\n")
+    : [`_앞 ${hidden}명_`, ...lines.slice(-MAX_SHOWN_PRESSES)].join("\n");
 }
 
 /**
@@ -150,14 +154,14 @@ export function raceName(mode: RaceMode, target: number): string {
 }
 
 /**
- * 결과에 붙일 「눌린 순서」 칸.
+ * 결과에 붙일 「순위」 칸. 누가 몇 번째로 눌렀는지 두 방식 모두 남긴다.
  *
- * **n번째일 때만** 낸다. n명은 누른 사람이 곧 이긴 사람이라, 내용이 이미 말한 것을
- * 아래에 한 번 더 늘어놓는 셈이 된다.
+ * **한 사람만 눌렀으면 내지 않는다** — 내용이 이미 그 사람을 말하고 있어, 한 줄짜리
+ * 순위는 같은 말을 두 번 하는 셈이다.
  */
 export function pressField(race: Race): ResponseField[] {
-  if (race.mode === MODE.count || race.pressed.length === 0) return [];
-  return [{ name: "눌린 순서", value: pressBoard(race) }];
+  if (race.pressed.length < 2) return [];
+  return [{ name: "순위", value: pressBoard(race) }];
 }
 
 export default defineGame({
