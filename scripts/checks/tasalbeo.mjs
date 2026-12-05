@@ -214,7 +214,7 @@ for (const [label, needle] of [
   ["봇 별명 관리 권한", "PermissionFlagsBits.ManageNicknames"],
   ["봇보다 높은 역할", "me.roles.highest.comparePositionTo"],
   ["실행자보다 높은 역할", "actor.roles.highest.comparePositionTo"],
-  ["기간 상한", "parsed.seconds > MAX_SECONDS"],
+  ["기간 상한 (넘으면 1일로 줄임)", "Math.min(parsed.seconds, MAX_SECONDS)"],
 ]) {
   assert(label, commandSource.includes(needle));
 }
