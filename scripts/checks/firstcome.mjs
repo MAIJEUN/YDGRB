@@ -1,4 +1,4 @@
-// /선착순 검증 — 두 방식 · 한 사람 한 번 · 눌린 순서 10줄 · 시간 만료.
+// /선착순 검증 — 두 방식 · 한 사람 한 번 · 순위 10줄 · 시간 만료.
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -108,8 +108,8 @@ console.log("\n=== 4. 이긴 사람 ===");
   race.dropRace("s4");
 }
 
-// ── 5. 눌린 순서 ───────────────────────────────────────────
-console.log("\n=== 5. 눌린 순서 ===");
+// ── 5. 순위 ────────────────────────────────────────────────
+console.log("\n=== 5. 순위 ===");
 {
   race.keepRace("s5", race.MODE.nth, 100);
   for (const n of [1, 2, 3, 4]) race.press("s5", P(n));
@@ -117,38 +117,53 @@ console.log("\n=== 5. 눌린 순서 ===");
   const board = race.pressBoard(race.raceOf("s5"));
   const lines = board.split("\n");
 
-  assert("늦게 누른 사람이 위", lines[0] === `\`4번째\` <@${P(4)}>`, lines[0]);
-  assert("  └ 아래로 갈수록 먼저", lines.at(-1) === `\`1번째\` <@${P(1)}>`, lines.at(-1));
+  assert("먼저 누른 사람이 위", lines[0] === `\`1위\` <@${P(1)}>`, lines[0]);
+  assert("  └ 아래로 갈수록 늦게", lines.at(-1) === `\`4위\` <@${P(4)}>`, lines.at(-1));
   assert("  └ 있는 만큼만 (4줄)", lines.length === 4, String(lines.length));
   assert("  └ 유저를 멘션으로", lines.every((line) => /<@\d+>$/u.test(line)), board);
-  // 번째를 인라인 코드로 감싸 칸처럼 보이게 한다.
-  assert("  └ 번째가 칸으로 감싸짐", lines.every((line) => /^`\d+번째`/u.test(line)), board);
+  // 순위를 인라인 코드로 감싸 칸처럼 보이게 한다.
+  assert("  └ 순위가 칸으로 감싸짐", lines.every((line) => /^`\d+위`/u.test(line)), board);
   // 코드블록으로 통째로 감싸면 그 안에서는 멘션이 날것으로 나온다.
   assert("  └ 코드블록은 쓰지 않음", !board.includes("```"), board);
 
-  // 넘치면 최근 것부터 10줄.
+  // n번째는 넘치면 당첨자 쪽(끝)의 열 줄을 남긴다.
   for (let n = 5; n <= 25; n += 1) race.press("s5", P(n));
   const many = race.pressBoard(race.raceOf("s5")).split("\n");
 
-  assert("10명을 넘으면 잘라 냄", many.length === race.MAX_SHOWN_PRESSES, String(many.length));
-  assert("  └ 가장 최근이 맨 위", many[0] === `\`25번째\` <@${P(25)}>`, many[0]);
-  assert("  └ 그 아래로 열 줄", many.at(-1) === `\`16번째\` <@${P(16)}>`, many.at(-1));
+  assert("n번째 — 10명을 넘으면 잘라 냄", many.length === race.MAX_SHOWN_PRESSES + 1, String(many.length));
+  assert("  └ 앞은 수로", many[0] === "_앞 15명_", many[0]);
+  assert("  └ 그다음이 16위", many[1] === `\`16위\` <@${P(16)}>`, many[1]);
+  assert("  └ 끝이 가장 늦게 누른 사람", many.at(-1) === `\`25위\` <@${P(25)}>`, many.at(-1));
 
   race.dropRace("s5");
+}
+{
+  // n명은 넘치면 당첨자 쪽(앞)의 열 줄을 남긴다.
+  race.keepRace("s5b", race.MODE.count, 30);
+  for (let n = 1; n <= 30; n += 1) race.press("s5b", P(n));
+  const many = race.pressBoard(race.raceOf("s5b")).split("\n");
+
+  assert("n명 — 10명을 넘으면 잘라 냄", many.length === race.MAX_SHOWN_PRESSES + 1, String(many.length));
+  assert("  └ 1위부터", many[0] === `\`1위\` <@${P(1)}>`, many[0]);
+  assert("  └ 뒤는 수로", many.at(-1) === "_외 20명_", many.at(-1));
+  race.dropRace("s5b");
 }
 {
   race.keepRace("s6", race.MODE.nth, 3);
   assert("아무도 안 눌렀으면 「아직 없음」", race.pressBoard(race.raceOf("s6")) === "아직 없음");
   assert("  └ 결과 칸도 만들지 않음", race.pressField(race.raceOf("s6")).length === 0);
+  race.press("s6", P(1));
+  assert("  └ 한 명만 눌렀어도 안 만듦 (내용이 이미 말함)", race.pressField(race.raceOf("s6")).length === 0);
   race.dropRace("s6");
 }
 {
-  // n명은 누른 사람이 곧 이긴 사람이라, 아래에 또 늘어놓지 않는다.
+  // 두 방식 모두 순위를 남긴다.
   race.keepRace("s7", race.MODE.count, 3);
   for (const n of [1, 2, 3]) race.press("s7", P(n));
 
-  assert("n명은 눌린 순서 칸을 안 만듦", race.pressField(race.raceOf("s7")).length === 0);
-  assert("  └ n번째는 만듦", (() => {
+  const field = race.pressField(race.raceOf("s7"));
+  assert("n명도 순위 칸을 만듦", field.length === 1 && field[0].name === "순위", JSON.stringify(field));
+  assert("  └ n번째도 만듦", (() => {
     race.keepRace("s8", race.MODE.nth, 3);
     for (const n of [1, 2, 3]) race.press("s8", P(n));
     const made = race.pressField(race.raceOf("s8")).length === 1;
@@ -248,7 +263,7 @@ console.log("\n=== 7. 버튼 ===");
   );
   const head = bodyOf(panel).split("\n")[0];
   assert("  └ 제목이 「선착순 2명」", head === "### 선착순 2명 — 시작", head);
-  assert("  └ 도는 동안 눌린 순서는 안 보임", !bodyOf(panel).includes("눌린 순서"), bodyOf(panel));
+  assert("  └ 도는 동안 순위는 안 보임", !bodyOf(panel).includes("순위"), bodyOf(panel));
 
   // 다 차면 버튼이 사라진다 — 눌러도 아무 일 없는 버튼을 남기지 않는다.
   race.press(session.id, P(1));
@@ -281,7 +296,7 @@ console.log("\n=== 8. 시간 만료 ===");
 
   const result = bodyOf(client.sent.at(-1).payload);
   assert("  └ 덜 찼어도 누른 사람이 가져감", result.includes(`<@${P(1)}>`) && result.includes(`<@${P(2)}>`), result);
-  assert("  └ n명은 눌린 순서를 안 남김", !result.includes("**눌린 순서**"), result);
+  assert("  └ n명도 순위를 남김", result.includes("**순위**") && result.indexOf(`\`1위\` <@${P(1)}>`) < result.indexOf(`\`2위\` <@${P(2)}>`), result);
   assert("  └ 참가자 칸도 따로 안 붙음", !result.includes("참가한 사람"), result);
   assert("  └ 제목에도 목표가", result.includes("선착순 5명"), result.split("\n")[0]);
   assert("  └ 파랑 (알림)", client.sent.at(-1).payload.components[0].toJSON().accent_color === 0x5865f2);
@@ -301,7 +316,7 @@ console.log("\n=== 8. 시간 만료 ===");
 
   const result = bodyOf(client.sent.at(-1).payload);
   assert("n번째에 못 닿으면 이긴 사람 없음", result.includes(speak("아무도 채우지 못했습니다")), result);
-  assert("  └ n번째는 눌린 순서를 남김", result.includes("**눌린 순서**"), result);
+  assert("  └ 한 명만 눌렀으면 순위 칸 없음", !result.includes("**순위**"), result);
 }
 
 // ── 9. 제목 ────────────────────────────────────────────────
@@ -338,7 +353,7 @@ assert(
 );
 assert("끝난 판에는 버튼을 안 남김", gameSource.includes("race.done) return []"));
 assert(
-  "눌린 순서는 결과에만",
+  "순위는 결과에만",
   !gameSource.includes("pressBoard") || gameSource.indexOf("pressField") > gameSource.indexOf("pressBoard"),
 );
 assert(
