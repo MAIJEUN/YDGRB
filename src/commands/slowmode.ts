@@ -47,14 +47,8 @@ function readSeconds(raw: string): { readonly ok: true; readonly seconds: number
     return { ok: false, why: describeDurationError(parsed.reason) };
   }
 
-  if (parsed.seconds > MAX_SLOWMODE_SECONDS) {
-    return {
-      ok: false,
-      why: speak(`슬로우 모드는 **${formatDuration(MAX_SLOWMODE_SECONDS)}** 까지만 걸 수 있어요.`),
-    };
-  }
-
-  return { ok: true, seconds: parsed.seconds };
+  // 디스코드 한계(여섯 시간)를 넘으면 그 한계로 건다.
+  return { ok: true, seconds: Math.min(parsed.seconds, MAX_SLOWMODE_SECONDS) };
 }
 
 export default defineCommand({
