@@ -540,4 +540,42 @@ assert("  └ 성공 안내는 여전히 나만 보기", !componentSource.includ
 
 assert("컴포넌트 핸들러 등록", handlers.some((h) => h.namespace === "att"), handlers.map((h) => h.namespace).join(","));
 
+// ── 지난 출헉 → 다음 출헉 링크 ───────────────────────────
+console.log("\n=== 지난 출헉에 다음 출헉 링크 ===");
+{
+  const { withNextLink } = await import(`${DIST}/attendance/next.js`);
+  const ids = await import(`${DIST}/attendance/ids.js`);
+  const NEXT = "https://discord.com/channels/1/2/3";
+
+  // 디스코드가 돌려주는 모양처럼 — 그림은 풀린 CDN 주소로 온다.
+  const sent = buildContainer(todayView({ top: null, attenders: [A] }, user)).toJSON();
+  const fetched = JSON.parse(JSON.stringify(sent).replace("attachment://attendance.png", "https://cdn.example/attendance.png?ex=1"));
+
+  const [linked] = withNextLink([fetched], NEXT);
+  const json = JSON.stringify(linked);
+  const rows = linked.components.filter((c) => c.type === 1);
+  const buttons = rows[0]?.components ?? [];
+
+  assert("링크 버튼이 버튼 줄 끝에", buttons.length === 2 && buttons[1].style === 5 && buttons[1].url === NEXT, JSON.stringify(buttons));
+  assert("  └ 이름은 「다음 출헉으로」", buttons[1]?.label === ids.NEXT_LABEL && ids.NEXT_LABEL === "다음 출헉으로");
+  assert("  └ 원래 버튼은 그대로", buttons[0]?.label === ids.BUTTON_LABEL && buttons[0]?.disabled !== true, JSON.stringify(buttons[0]));
+  assert("  └ 그림은 다시 올릴 첨부를 가리킴", json.includes("attachment://attendance.png") && !json.includes("cdn.example"), json);
+  assert("  └ 순위 · 내용은 그대로", json.includes(`<@${A}>`) && linked.accent_color === sent.accent_color);
+
+  const [again] = withNextLink([linked], "https://discord.com/channels/1/2/4");
+  const twice = again.components.filter((c) => c.type === 1)[0].components;
+  assert("두 번 달아도 하나", twice.length === 2 && twice[1].url.endsWith("/4"), JSON.stringify(twice));
+
+  const bare = { type: 17, components: [{ type: 10, content: "### 오늘의 출헉" }] };
+  const [made] = withNextLink([bare], NEXT);
+  assert("버튼 줄이 없으면 새 줄로", made.components.at(-1)?.type === 1 && made.components.at(-1).components[0].url === NEXT, JSON.stringify(made));
+
+  assert("올리기 전에 지난 출헉을 읽어 둠", commandSource.indexOf("await getLatest(") < commandSource.indexOf("await setToday("));
+  assert("  └ 새 메시지가 올라간 뒤에 링크를 닮", commandSource.indexOf("linkToNext(") > commandSource.indexOf("await attachMessage("));
+  assert("  └ 기다리지 않음 (새 출헉이 먼저)", commandSource.includes("void linkToNext("));
+  const nextSource = read("src/attendance/next.ts");
+  assert("  └ 그림을 다시 올림", nextSource.includes("new AttachmentBuilder(renderText(previous.text)"));
+  assert("  └ 못 달아도 던지지 않음", nextSource.includes("출헉: 지난 출헉에 링크를 달지 못했습니다"));
+}
+
 finish();

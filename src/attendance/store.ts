@@ -238,6 +238,14 @@ export async function getToday(guildId: string): Promise<TodayCheck | null> {
 }
 
 /**
+ * 마지막으로 올라온 출헉 — **날짜를 가리지 않는다.** 새 출헉을 올리기 전에 읽어 두면
+ * 그것이 「지난 출헉」 이다. 지난 메시지에 다음 출헉 링크를 다는 데 쓴다.
+ */
+export async function getLatest(guildId: string): Promise<TodayCheck | null> {
+  return (await file.read()).guilds[guildId]?.today ?? null;
+}
+
+/**
  * 오늘의 출헉을 올린다. **그날 처음 올리는 것이면** 지난번 출헉을 놓친 사람의 보호권을 쓴다.
  *
  * 쓴 보호권을 돌려준다 — 부르는 쪽이 DM 으로 알린다.

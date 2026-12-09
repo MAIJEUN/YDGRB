@@ -7,12 +7,14 @@ import {
 
 import { MAX_TEXT_LENGTH } from "../attendance/ids.js";
 import { renderText } from "../attendance/image.js";
+import { linkToNext } from "../attendance/next.js";
 import { sendShieldNotices } from "../attendance/notify.js";
 import {
   addExtra,
   attachMessage,
   clearToday,
   dateKey,
+  getLatest,
   getToday,
   setToday,
   topAttender,
@@ -104,6 +106,9 @@ export default defineCommand({
 
     await interaction.deferReply({ flags: ["Ephemeral"] });
 
+    // 덮어쓰기 전에 지난 출헉을 읽어 둔다 — 새것이 올라가면 거기에 「다음 출헉으로」 링크를 단다.
+    const previous = await getLatest(interaction.guildId);
+
     // 먼저 자리를 잡아 둔다 — 그림을 그리는 사이에 다른 관리자가 또 올리지 못하게.
     // 오늘 처음 올리는 것이라 지난 출헉을 놓친 사람의 보호권도 여기서 쓰인다.
     const shields = await setToday(interaction.guildId, {
@@ -126,6 +131,9 @@ export default defineCommand({
       });
 
       await attachMessage(interaction.guildId, message.id);
+
+      // 3일 전 → 2일 전 → 어제 → 오늘 처럼 이어지게, 바로 앞의 것 하나에만 단다. 기다리지 않는다.
+      if (previous !== null) void linkToNext(interaction.client, previous, message.url);
 
       await interaction.editReply(
         editResponse({
