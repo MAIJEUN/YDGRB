@@ -455,6 +455,24 @@ export async function getRecord(
   };
 }
 
+/** 한 사람의 출헉 일수 — 오늘 순위 칸에 「누적 n일 · 연속 n일」 로 적는다. */
+export interface Days {
+  readonly total: number;
+  readonly streak: number;
+}
+
+/** 여러 사람의 출헉 일수를 한 번에. 기록이 없는 사람은 빠진다. */
+export async function daysOf(guildId: string, userIds: readonly string[]): Promise<Record<string, Days>> {
+  const records = (await file.read()).guilds[guildId]?.records ?? {};
+  const days: Record<string, Days> = {};
+
+  for (const userId of userIds) {
+    const record = records[userId];
+    if (record !== undefined) days[userId] = { total: record.total, streak: record.streak };
+  }
+  return days;
+}
+
 /** 가장 많이 출헉한 사람. 같으면 먼저 그 수에 도달한 순서를 알 수 없으므로 id 순으로 고른다. */
 export async function topAttender(guildId: string): Promise<AttendanceRecord | null> {
   const records = Object.values((await file.read()).guilds[guildId]?.records ?? {});

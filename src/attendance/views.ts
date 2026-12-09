@@ -7,7 +7,7 @@ import type { MessageOptions, ResponseField } from "../ui/response.js";
 import { formatAmount } from "../wish/amount.js";
 import { ACTION, AGAIN_LABEL, ATTENDANCE, BUTTON_LABEL, RANK_REWARDS } from "./ids.js";
 import type { RewardLine } from "./rewards.js";
-import type { AttendanceRecord, Gain, ShieldUse } from "./store.js";
+import type { AttendanceRecord, Days, Gain, ShieldUse } from "./store.js";
 import { speak } from "../ui/tone.js";
 
 /** 출헉 이미지 파일 이름. 컨테이너가 `attachment://` 로 가리킨다. */
@@ -29,6 +29,8 @@ export interface TodayBoard {
   readonly attenders: readonly string[];
   /** 오늘 출헉으로 바뀐 조각 잔액. 없으면 그 줄에는 사람만 적는다. */
   readonly gains?: Readonly<Record<string, Gain>>;
+  /** 출헉한 사람마다 누적 · 연속 일수. 없으면 그 줄에는 일수를 적지 않는다. */
+  readonly days?: Readonly<Record<string, Days>>;
 }
 
 /** 아무도 아직 안 한 판 (덤을 올릴 때도 이걸 쓴다). */
@@ -39,15 +41,17 @@ function row(...components: MessageActionRowComponentBuilder[]): ActionRowBuilde
 }
 
 /**
- * 순위 한 줄 — `2위 · 0.75개 — @유저 100개 → 100.8개`.
+ * 순위 한 줄 — `2위 · 0.75개 — @유저 (누적 12일 · 연속 5일) 100개 → 100.8개`.
  *
- * 잔액은 소원권 변동과 같은 「전 → 후」 꼴이다. 상이 없는 11위부터는 걸린 수를 뺀다.
+ * 일수는 사람 바로 뒤에 괄호로 — 제출많의 `@유저 (12일)` 과 같은 자리다. 잔액은 소원권
+ * 변동과 같은 「전 → 후」 꼴이다. 상이 없는 11위부터는 걸린 수를 뺀다.
  */
-function rankLine(rank: number, userId: string, gain: Gain | undefined): string {
+function rankLine(rank: number, userId: string, gain: Gain | undefined, days: Days | undefined): string {
   const prize = RANK_REWARDS[rank - 1];
   const head = prize === undefined ? `${rank}위` : `${rank}위 · ${formatAmount(prize)}개`;
+  const record = days === undefined ? "" : ` (누적 ${count(days.total)}일 · 연속 ${count(days.streak)}일)`;
   const change = gain === undefined ? "" : ` ${formatAmount(gain.before)}개 → ${formatAmount(gain.after)}개`;
-  return `${head} — <@${userId}>${change}`;
+  return `${head} — <@${userId}>${record}${change}`;
 }
 
 /**
@@ -61,10 +65,11 @@ function rankLine(rank: number, userId: string, gain: Gain | undefined): string 
 export function rankField(
   attenders: readonly string[],
   gains: Readonly<Record<string, Gain>> = {},
+  days: Readonly<Record<string, Days>> = {},
 ): ResponseField {
   const lines = attenders
     .slice(0, MAX_SHOWN_ATTENDERS)
-    .map((userId, index) => rankLine(index + 1, userId, gains[userId]));
+    .map((userId, index) => rankLine(index + 1, userId, gains[userId], days[userId]));
 
   if (attenders.length > MAX_SHOWN_ATTENDERS) {
     lines.push(`_외 ${count(attenders.length - MAX_SHOWN_ATTENDERS)}명_`);
@@ -93,7 +98,7 @@ export function todayView(board: TodayBoard, user: User, extraId?: string): Mess
       ? []
       : [
           // 오늘 있었던 일이 먼저, 여태까지의 기록이 그 다음이다.
-          rankField(board.attenders, board.gains),
+          rankField(board.attenders, board.gains, board.days),
           ...(board.top === null
             ? []
             : [{ name: "제출많", value: `<@${board.top.userId}> (${board.top.total}일)` }]),
@@ -141,6 +146,8 @@ export interface CheckInSummary {
   readonly attenders: readonly string[];
   /** 오늘 출헉으로 바뀐 조각 잔액 — 순위 칸에 적는다. */
   readonly gains?: Readonly<Record<string, Gain>>;
+  /** 출헉한 사람마다 누적 · 연속 일수 — 순위 칸에 적는다. */
+  readonly days?: Readonly<Record<string, Days>>;
   readonly rewards: readonly RewardLine[];
   /** 이번에 쓴 보호권. */
   readonly shield: ShieldUse | null;
@@ -186,7 +193,7 @@ export function successView(summary: CheckInSummary, balance: string | undefined
       ...(summary.rewards.length === 0
         ? []
         : [{ name: "받은 것", value: summary.rewards.map(rewardText).join("\n") }]),
-      ...(summary.rank === null ? [] : [rankField(summary.attenders, summary.gains)]),
+      ...(summary.rank === null ? [] : [rankField(summary.attenders, summary.gains, summary.days)]),
     ],
     balance,
     user,

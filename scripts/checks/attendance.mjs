@@ -82,6 +82,12 @@ assert("  └ 수가 늘지 않음", (await store.getRecord(G, A)).total === 1);
 const burst = await Promise.all([store.checkIn(G, B), store.checkIn(G, B)]);
 assert("연타해도 한 번만", burst.filter((r) => r.ok).length === 1, JSON.stringify(burst));
 assert("  └ 기록은 1일", (await store.getRecord(G, B)).total === 1);
+{
+  // 순위 칸에 적을 누적 · 연속 일수.
+  const days = await store.daysOf(G, [A, B, "000000000000000000"]);
+  assert("일수를 한 번에 읽음", days[A]?.total === 1 && days[A]?.streak === 1 && days[B]?.total === 1, JSON.stringify(days));
+  assert("  └ 기록이 없는 사람은 빠짐", !("000000000000000000" in days), JSON.stringify(days));
+}
 
 console.log("\n=== 5. 연속일수 · 보상 ===");
 // 어제 한 것으로 꾸며서 이어지는지 본다.
@@ -427,6 +433,24 @@ console.log("\n=== 8-1. 오늘 순위 ===");
   ).toJSON().components[0].content;
   assert("  └ 잔액 변동을 줄 끝에", gained.includes(`1위 · 1개 — <@${A}> 100개 → 101개\n2위 · 0.75개 — <@${B}> 2.5개 → 3.3개`), gained);
   assert("  └ 이름을 글자로 적지 않음", !listBody.includes("테스터"), listBody);
+
+  // 누적 · 연속 일수는 사람 바로 뒤 괄호에, 잔액 변동은 그 뒤에.
+  const withDays = buildContainer(
+    todayView(
+      {
+        top: null,
+        attenders: [A, B],
+        gains: { [A]: { before: 100, after: 101 } },
+        days: { [A]: { total: 1234, streak: 5 }, [B]: { total: 3, streak: 0 } },
+      },
+      user,
+    ),
+  ).toJSON().components[0].content;
+  assert(
+    "  └ 줄마다 누적 · 연속 일수",
+    withDays.includes(`1위 · 1개 — <@${A}> (누적 1,234일 · 연속 5일) 100개 → 101개\n2위 · 0.75개 — <@${B}> (누적 3일 · 연속 0일)`),
+    withDays,
+  );
 
   const flipped = buildContainer(todayView({ top: null, attenders: [B, A] }, user)).toJSON();
   assert("차례를 지킴", flipped.components[0].content.includes(`1위 · 1개 — <@${B}>`));

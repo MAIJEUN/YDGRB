@@ -11,7 +11,7 @@ import { ACTION, ATTENDANCE, FIELD, MAX_TEXT_LENGTH, MODAL_ID } from "../attenda
 import { renderText } from "../attendance/image.js";
 import { sendShieldNotices } from "../attendance/notify.js";
 import { fragmentsOf, rewardsFor } from "../attendance/rewards.js";
-import { checkIn, getExtra, getToday, recordGain, topAttender, type Gain } from "../attendance/store.js";
+import { checkIn, daysOf, getExtra, getToday, recordGain, topAttender, type Gain } from "../attendance/store.js";
 import {
   EMPTY_BOARD,
   IMAGE_NAME,
@@ -228,7 +228,13 @@ async function submitAnswer(
   await interaction.reply(
     response(
       successView(
-        { ...summary, rank: result.rank, rewards, shield: result.shield },
+        {
+          ...summary,
+          days: await daysOf(guildId, summary.attenders),
+          rank: result.rank,
+          rewards,
+          shield: result.shield,
+        },
         balance,
         interaction.user,
       ),
@@ -272,7 +278,12 @@ async function refreshBoard(interaction: ComponentInteraction, guildId: string):
   const poster = await interaction.client.users.fetch(today.by).catch(() => null);
   if (poster === null) return;
 
-  const board = { top: await topAttender(guildId), attenders: today.attenders, gains: today.gains ?? {} };
+  const board = {
+    top: await topAttender(guildId),
+    attenders: today.attenders,
+    gains: today.gains ?? {},
+    days: await daysOf(guildId, today.attenders),
+  };
 
   await message
     .edit({
