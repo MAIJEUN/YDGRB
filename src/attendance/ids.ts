@@ -30,6 +30,9 @@ export const BUTTON_LABEL = "안녕난버튼이야";
 /** 오늘 이미 올렸을 때 하나 더 올리는 버튼. */
 export const AGAIN_LABEL = "그래도 계속";
 
+/** 지난 출헉 메시지에 붙이는 링크 버튼 — 그다음 날 출헉으로 간다. */
+export const NEXT_LABEL = "다음 출헉으로";
+
 /** 출헉 텍스트 길이 한계. 이미지 한 줄에 들어갈 만큼만 받는다. */
 export const MAX_TEXT_LENGTH = 24;
 
