@@ -82,32 +82,28 @@ npm run version:next
 
 ## 커밋 메시지가 곧 릴리스 설명
 
-릴리스 설명은 **지난 릴리스 이후의 커밋**으로 만들어집니다. 이렇게 쓰면 그대로 문서가 됩니다.
+릴리스 설명은 **지난 릴리스 이후의 커밋**으로 만들어집니다. 커밋은 **영어 한 줄**로 씁니다 —
+무엇이 어땠는지 알 수 있을 만큼(50~70자), 본문은 적지 않습니다.
 
 ```
-수정: 소원권 수락/거절 시 이미지 소멸 수정 — wish.ts:520 (decideWish)
-
-증상: 수락/거절 버튼을 누르면 이미지가 즉시 사라짐.
-원인: 임베드의 attachment:// 는 '이번 요청에서 올라가는 파일'만 가리킬 수 있는데,
-      편집 요청에는 올릴 파일이 없어 참조가 끊김.
-해결: 편집할 때 embeds/attachments 를 아예 보내지 않는다.
+fix: game results could be posted twice after a game ended
+feat: link old attendance posts to the next one
 ```
 
 결과:
 
 ```markdown
+## 추가
+- `link old attendance posts to the next one`
+
 ## 수정
-- `소원권 수락/거절 시 이미지 소멸 수정 — wish.ts:520 (decideWish)`
-> 증상: 수락/거절 버튼을 누르면 이미지가 즉시 사라짐.
-> 원인: 임베드의 attachment:// 는 '이번 요청에서 올라가는 파일'만 가리킬 수 있는데,
->       편집 요청에는 올릴 파일이 없어 참조가 끊김.
-> 해결: 편집할 때 embeds/attachments 를 아예 보내지 않는다.
+- `game results could be posted twice after a game ended`
 ```
 
 - **첫 줄** = `분류: 제목` → 제목이 백틱 항목이 됩니다
-- **빈 줄 뒤 본문** = 인용문(`>`)이 됩니다. 줄바꿈과 들여쓰기가 그대로 유지됩니다
-- 분류는 **추가 · 수정 · 변경 · 제거** (영문 `feat`/`fix`/`change`/`remove` 도 됩니다).
-  접두사가 없으면 **기타** 로 묶입니다
+- 분류는 **feat · fix · change · remove** → 추가 · 수정 · 변경 · 제거로 묶입니다 (한글로 적어도 됩니다).
+  `docs` · `test` · `revert` 처럼 그 밖의 것은 **기타** 로 묶입니다
+- 본문을 적으면 제목 아래 인용문(`>`)으로 붙습니다. 보통은 비워 둡니다
 - 섹션 순서는 추가 → 수정 → 변경 → 제거 → 기타
 - 버전 제목(`# YDGRB2026.725.0`)은 넣지 않습니다 — 릴리스 화면이 이미 제목으로 보여 줍니다
 
@@ -126,7 +122,7 @@ npm run ship
 한 줄이면 충분할 때:
 
 ```bash
-npm run ship -- "수정: 랭킹 정렬 오류"
+npm run ship -- "fix: ranking was sorted in the wrong order"
 ```
 
 ---
