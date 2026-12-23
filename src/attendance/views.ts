@@ -44,7 +44,7 @@ function row(...components: MessageActionRowComponentBuilder[]): ActionRowBuilde
  * 순위 한 줄 — `2위 · 0.75개 — @유저 (누적 12일 · 연속 5일) 100개 → 100.8개`.
  *
  * 일수는 사람 바로 뒤에 괄호로 — 제출많의 `@유저 (12일)` 과 같은 자리다. 잔액은 소원권
- * 변동과 같은 「전 → 후」 꼴이다. 상이 없는 11위부터는 걸린 수를 뺀다.
+ * 변동과 같은 「전 → 후」 꼴이다. 상이 없는 6위부터는 걸린 수를 뺀다.
  */
 function rankLine(rank: number, userId: string, gain: Gain | undefined, days: Days | undefined): string {
   const prize = RANK_REWARDS[rank - 1];
@@ -153,7 +153,7 @@ export interface CheckInSummary {
   readonly shield: ShieldUse | null;
 }
 
-/** 순위를 말로. 상이 있는 10위까지는 「n위」, 그 밖은 몇 번째인지만. */
+/** 순위를 말로. 상이 있는 5위까지는 「n위」, 그 밖은 몇 번째인지만. */
 function placeOf(rank: number | null): string {
   if (rank === null) return "";
   return rank <= RANK_REWARDS.length ? ` (오늘 **${rank}위**)` : ` (오늘 ${rank}번째)`;

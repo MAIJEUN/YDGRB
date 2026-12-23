@@ -9,7 +9,7 @@ import {
 /**
  * 출헉 한 번에 받는 것.
  *
- *   순위      1위 1개 · 2위 0.75개 · … · 10위 0.1개 (11위부터는 없음)
+ *   순위      1위 1개 · 2위 0.75개 · … · 5위 0.1개 (6위부터는 없음)
  *   연속      5일 · 10일 · 15일 … 마다 조각 1개
  *   누적      10일 · 20일 · 30일 … 마다 조각 1개
  *   보호권    연속 73일 · 146일 … 마다 1개
@@ -26,7 +26,7 @@ export interface RewardLine {
   readonly amount: number;
 }
 
-/** 그 순위의 조각. 10위 밖이거나 순위가 없으면 0. */
+/** 그 순위의 조각. 5위 밖이거나 순위가 없으면 0. */
 export function rankReward(rank: number | null): number {
   return rank === null ? 0 : (RANK_REWARDS[rank - 1] ?? 0);
 }

@@ -37,12 +37,12 @@ export const NEXT_LABEL = "다음 출헉으로";
 export const MAX_TEXT_LENGTH = 24;
 
 /**
- * 오늘 몇 번째로 했는지에 따른 소원권 조각. 1위부터 차례로, 10위 밖은 없다.
+ * 오늘 몇 번째로 했는지에 따른 소원권 조각. 1위부터 차례로, 5위 밖은 없다.
  *
  * 소수 조각은 서버의 [눈금](../wish/amount.ts)에 맞춰 들어간다 — 소수 한 자리 서버에서
  * 0.75 는 0.8 이 된다. 그대로 주려면 소원권 설정에서 소수 두 자리로 둔다.
  */
-export const RANK_REWARDS: readonly number[] = [1, 0.75, 0.5, 0.4, 0.4, 0.3, 0.3, 0.2, 0.2, 0.1];
+export const RANK_REWARDS: readonly number[] = [1, 0.75, 0.5, 0.2, 0.1];
 
 /** 연속 일수가 이 수의 배수가 될 때마다 조각을 하나 준다. */
 export const STREAK_REWARD_EVERY = 5;

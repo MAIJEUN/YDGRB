@@ -121,14 +121,14 @@ assert("  └ 누적은 그대로 이어짐", broken.record.total === 10);
   const ids = await import(`${DIST}/attendance/ids.js`);
 
   assert(
-    "순위 보상 1위~10위",
-    JSON.stringify(ids.RANK_REWARDS) === JSON.stringify([1, 0.75, 0.5, 0.4, 0.4, 0.3, 0.3, 0.2, 0.2, 0.1]),
+    "순위 보상 1위~5위",
+    JSON.stringify(ids.RANK_REWARDS) === JSON.stringify([1, 0.75, 0.5, 0.2, 0.1]),
     JSON.stringify(ids.RANK_REWARDS),
   );
   assert("  └ 1위 1개", rankReward(1) === 1);
   assert("  └ 2위 0.75개", rankReward(2) === 0.75);
-  assert("  └ 10위 0.1개", rankReward(10) === 0.1);
-  assert("  └ 11위부터는 없음", rankReward(11) === 0);
+  assert("  └ 5위 0.1개", rankReward(5) === 0.1);
+  assert("  └ 6위부터는 없음", rankReward(6) === 0);
   assert("  └ 순위가 없으면 없음", rankReward(null) === 0);
 
   const labels = (rank, streak, total) => rewardsFor(rank, { streak, total }).map((l) => `${l.label}:${l.item}:${l.amount}`).join(",");
@@ -378,7 +378,7 @@ assert("  └ 본인에게만 보임", successView(summary, undefined, user).eph
 
 {
   const shielded = buildContainer(successView({ ...summary, rank: 14, rewards: [], shield: { userId: A, used: 1, left: 0, streak: 5 } }, undefined, user)).toJSON().components[0].content;
-  assert("10위 밖은 몇 번째로", shielded.includes("(오늘 14번째)"), shielded);
+  assert("5위 밖은 몇 번째로", shielded.includes("(오늘 14번째)"), shielded);
   assert("  └ 받은 것이 없으면 칸도 없음", !shielded.includes("받은 것"), shielded);
   assert("보호권을 썼으면 연속 칸에", shielded.includes("놓친 1일을 보호권으로 메움"), shielded);
 
@@ -461,7 +461,7 @@ console.log("\n=== 8-1. 오늘 순위 ===");
   const crowd = Array.from({ length: MAX_SHOWN_ATTENDERS + 7 }, (_, i) => String(500000000000000000 + i));
   const crowdBody = buildContainer(todayView({ top: null, attenders: crowd }, user)).toJSON().components[0].content;
 
-  assert("10위 밖은 걸린 수 없이", crowdBody.includes(`11위 — <@${crowd[10]}>`) && crowdBody.includes(`10위 · 0.1개 — <@${crowd[9]}>`), crowdBody.slice(0, 900));
+  assert("5위 밖은 걸린 수 없이", crowdBody.includes(`6위 — <@${crowd[5]}>`) && crowdBody.includes(`5위 · 0.1개 — <@${crowd[4]}>`), crowdBody.slice(0, 900));
   assert("  └ 많으면 잘라서 적음", crowdBody.includes("외 7명"), crowdBody.slice(-200));
   assert(
     `  └ 늘어놓는 것은 ${MAX_SHOWN_ATTENDERS}명까지`,
