@@ -23,7 +23,7 @@ function fail(message) {
 }
 
 // 메시지를 주면 한 줄 커밋, 안 주면 편집기가 열린다.
-// 릴리스 설명의 상세 내용(증상·원인·해결)은 본문에 적어야 하므로 편집기 쪽이 기본에 가깝다.
+// 릴리스 설명의 상세 내용(증상·원인·해결)은 커밋이 아니라 CHANGES.md 에 적는다.
 const message = process.argv.slice(2).join(" ").trim();
 
 try {
@@ -56,8 +56,8 @@ run("git", ["add", "-A"]);
 
 if (message === "") {
   console.log("  편집기에서 메시지를 작성하세요.");
-  console.log("  첫 줄: `분류: 제목`  (분류 = 추가 · 수정 · 변경 · 제거)");
-  console.log("  빈 줄 뒤 본문은 릴리스 설명의 인용문이 됩니다.\n");
+  console.log("  영어 한 줄: `분류: 제목`  (분류 = feat · fix · change · remove)");
+  console.log("  릴리스와 알림에 나갈 설명은 CHANGES.md 맨 위에 적습니다.\n");
   run("git", ["commit"]);
 } else {
   run("git", ["commit", "-m", message]);

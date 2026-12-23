@@ -104,7 +104,8 @@ function changes(version) {
   }
 
   return {
-    count: commits.length,
+    // 한 커밋이 설명을 여럿 더했을 수 있다. 커밋 수는 커밋으로 센다.
+    count: new Set(commits.map((commit) => commit.sha)).size,
     sections: SECTION_ORDER.filter((name) => grouped.has(name)).map((name) => ({
       name,
       items: grouped.get(name),

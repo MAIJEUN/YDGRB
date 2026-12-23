@@ -4,9 +4,10 @@ import { pathToFileURL } from "node:url";
 /**
  * 지난 릴리스 이후의 커밋으로 릴리스 설명을 만든다.
  *
- * 커밋 메시지를 이렇게 쓰면 그대로 문서가 된다.
+ * 커밋 메시지는 짧은 영어 한 줄이고, 사람이 읽을 설명은 `CHANGES.md` 에 적는다. 커밋이
+ * 거기에 **새로 더한 항목**이 그 커밋의 설명이다. 더한 것이 없으면 커밋 메시지를 그대로 쓴다.
  *
- *   수정: 소원권 수락/거절 시 이미지 소멸 수정 — wish.ts:520 (decideWish)
+ *   ### 수정: 소원권 수락/거절 시 이미지 소멸 수정 — wish.ts:520 (decideWish)
  *   (빈 줄)
  *   증상: 수락/거절 버튼을 누르면 이미지가 즉시 사라짐.
  *   원인: attachment:// 는 그 요청에 올라가는 파일만 가리킬 수 있는데 …
@@ -123,7 +124,44 @@ export function buildNotes(commits) {
 }
 
 function git(args) {
-  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return execFileSync("git", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+/** 사람이 읽을 설명을 적는 파일. 저장소 뿌리에 있다. */
+export const CHANGES_FILE = "CHANGES.md";
+
+/** `### 분류: 제목` 마다 한 항목. 첫 항목 앞의 머리말은 버린다. */
+export function parseChanges(text) {
+  const entries = [];
+
+  for (const line of text.split(/\r?\n/u)) {
+    const heading = /^### (.+)$/u.exec(line);
+    if (heading !== null) entries.push({ subject: heading[1].trim(), lines: [] });
+    else entries.at(-1)?.lines.push(line);
+  }
+
+  return entries.map(({ subject, lines }) => ({ subject, body: lines.join("\n").trimEnd() }));
+}
+
+function changesAt(revision) {
+  try {
+    return parseChanges(git(["show", `${revision}:${CHANGES_FILE}`]));
+  } catch {
+    return []; // 그 커밋에는 아직 파일이 없다 (첫 커밋이라 부모가 없을 때도).
+  }
+}
+
+/**
+ * 그 커밋이 새로 더한 항목. 제목으로 견준다 — 이미 있던 항목의 본문만 다듬은 것은
+ * 새 소식이 아니다.
+ */
+function addedChanges(sha) {
+  const before = new Set(changesAt(`${sha}^`).map((entry) => entry.subject));
+  return changesAt(sha).filter((entry) => !before.has(entry.subject));
 }
 
 /**
@@ -143,13 +181,17 @@ export function previousTag(exclude) {
   }
 }
 
-/** 지난 태그 이후의 커밋. 병합 커밋은 뺀다. */
+/**
+ * 지난 태그 이후의 변경. 병합 커밋은 뺀다.
+ *
+ * 커밋 하나가 `CHANGES.md` 에 항목을 여럿 더했으면 그 수만큼 나온다. 커밋 수는 `sha` 로 센다.
+ */
 export function readCommits(since = previousTag()) {
   const range = since === undefined ? "HEAD" : `${since}..HEAD`;
 
   let raw;
   try {
-    raw = git(["log", range, "--no-merges", `--format=%s${UNIT}%b${RECORD}`]);
+    raw = git(["log", range, "--no-merges", `--format=%H${UNIT}%s${UNIT}%b${RECORD}`]);
   } catch {
     return [];
   }
@@ -158,11 +200,12 @@ export function readCommits(since = previousTag()) {
     .split(RECORD)
     .map((record) => record.trim())
     .filter((record) => record !== "")
-    .map((record) => {
-      const separator = record.indexOf(UNIT);
-      return separator === -1
-        ? { subject: record, body: "" }
-        : { subject: record.slice(0, separator).trim(), body: record.slice(separator + 1) };
+    .flatMap((record) => {
+      const [sha, subject, body = ""] = record.split(UNIT);
+      const written = addedChanges(sha);
+      return written.length === 0
+        ? [{ sha, subject: subject.trim(), body }]
+        : written.map((entry) => ({ sha, ...entry }));
     });
 }
 
