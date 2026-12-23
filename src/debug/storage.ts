@@ -45,6 +45,7 @@ const SHAPES: readonly Shape[] = [
       `${Array.isArray(guild["allowed"]) ? guild["allowed"].length : 0}명`,
   },
   { name: "게임", file: "games.json", describe: (guild) => `열린 판 ${size(guild["sessions"])}개` },
+  { name: "역할 패널", file: "roles.json", describe: (guild) => `열어 준 사람 ${size(guild["allowed"])}명` },
 ];
 
 export interface DataFile {

@@ -3,7 +3,7 @@ import { DIST, PROJECT, assert, finish } from "./_harness.mjs";
 
 process.chdir(PROJECT);
 
-const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+const { mkdtempSync, readFileSync, readdirSync, rmSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");
 const nodePath = await import("node:path");
 
@@ -418,6 +418,18 @@ assert("  └ 폴더 이름은 남김", cwdForAdmin.includes(nodePath.basename(s
 
 const dataForAdmin = bodyOf(asViews(await run("저장소", [], "admin"))[0]);
 assert("저장소 경로도 가려짐", !dataForAdmin.includes(nodePath.dirname(sandbox)), dataForAdmin);
+
+{
+  // 저장 파일을 새로 만들고 이 화면에 안 적으면, 그 파일만 있는지 없는지 볼 길이 없다.
+  const { dataFiles } = await import(`${DIST}/debug/storage.js`);
+  const listed = (await dataFiles()).map((entry) => nodePath.basename(entry.path)).sort();
+  const stored = readdirSync(`${PROJECT}/src`, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts"))
+    .flatMap((name) => [...readFileSync(`${PROJECT}/src/${name}`, "utf8").matchAll(/"data", "([\w-]+\.json)"/gu)])
+    .map((match) => match[1])
+    .sort();
+  assert("저장소 화면에 저장 파일이 빠짐없이", stored.length > 0 && listed.join() === stored.join(), `${listed} / ${stored}`);
+}
 
 const otherForAdmin = asViews(await run("서버", [OTHER_G], "admin"))[0];
 checkView("관리자가 다른 서버를 보려 함", otherForAdmin);
