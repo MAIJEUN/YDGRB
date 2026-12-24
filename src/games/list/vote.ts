@@ -225,6 +225,9 @@ const vote = defineGame({
   // 몇 명이 나올지는 판마다 다르다. 명령의 「참가인원」 이 판에 실린다.
   maxPlayers: null,
 
+  // 공약은 메모리에만 있다. 재시작하면 판만 남고 투표함이 없어 아무도 출마하지 못한다.
+  survivesRestart: false,
+
   // 「참가」가 곧 출마다 — 공약을 적고 제출해야 후보가 된다.
   joinModal: pledgeModal,
   onLeave: removeCandidate,

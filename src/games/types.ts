@@ -150,6 +150,14 @@ export interface GameDefinition {
   readonly recruitDeadline?: boolean;
 
   /**
+   * 모집 게임만. **false 면 모집 중이던 판도 재시작 때 접는다.**
+   *
+   * 모으는 동안 저장소 밖(메모리)에 무언가를 쌓는 게임이 쓴다 — 국민투표의 공약처럼.
+   * 판만 되살리면 버튼은 눌리는데 받아 줄 것이 없어, 참가할 수 없는 판이 채널을 막는다.
+   */
+  readonly survivesRestart?: boolean;
+
+  /**
    * 판이 시작될 때 불린다. 여기서부터는 게임이 알아서 한다.
    *
    * 끝나면 `context.end()` 를 부른다. 기간이 있는 게임은 골격이 `onTimeout` 으로

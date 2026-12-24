@@ -623,6 +623,7 @@ async function end(
  * **모집 중**이던 판은 되살린다 — 채널에 남은 「참가」 버튼이 죽으면 안 되기 때문이다.
  * **진행 중**이던 판은 접는다. 게임 안쪽 상태(누가 뭘 냈는지, 몇 번째 차례인지)는
  * 게임마다 달라서 일반적으로 이어 붙일 수 없다. 되살리는 척하는 것보다 접고 알리는 게 낫다.
+ * 모으는 동안에도 메모리에 쌓는 게임(`survivesRestart: false`)은 모집 중이어도 같다.
  */
 export async function restoreGames(
   client: Client,
@@ -634,7 +635,7 @@ export async function restoreGames(
     const host = await client.users.fetch(session.hostId).catch(() => client.user);
     if (host === null) continue;
 
-    if (session.phase !== "recruiting") {
+    if (session.phase !== "recruiting" || getGame(session.gameId)?.survivesRestart === false) {
       await abort(client, session, speak("봇이 다시 켜지면서 중단되었습니다."), host);
       aborted += 1;
       continue;

@@ -337,6 +337,20 @@ console.log("\n=== 8. 기간은 시작한 뒤에 ===");
   poll.dropPoll(opened.session.id);
 }
 
+// ── 8-2. 재시작 ────────────────────────────────────────────
+//
+// 공약은 메모리에만 있다. 판만 되살리면 「참가」 는 눌리는데 낼 곳이 없다.
+console.log("\n=== 8-2. 재시작 ===");
+{
+  const client = makeClient();
+  const opened = await runner.openGame(vote, G, CH, host, { durationSeconds: 300 });
+  const result = await runner.restoreGames(client);
+
+  assert("모집 중이던 국민투표는 접음", result.restored === 0 && result.aborted === 1, JSON.stringify(result));
+  assert("  └ 채널이 막히지 않음", (await store.getSession(G, opened.session.id)) === undefined);
+  assert("  └ 중단됐다고 알림", JSON.stringify(client.sent.at(-1)?.payload ?? {}).includes("다시 켜지면서 중단"));
+}
+
 // ── 9. 몇 명인지는 뜨고, 누구인지는 안 뜬다 ────────────────
 console.log("\n=== 9. 몇 명인지는 뜨고, 누구인지는 안 뜬다 ===");
 {
