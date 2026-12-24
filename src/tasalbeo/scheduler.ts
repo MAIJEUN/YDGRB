@@ -1,10 +1,11 @@
-import type { Client } from "discord.js";
+import type { Client, GuildMember } from "discord.js";
 
 import { isUnknownMember } from "../errors.js";
 import { logger } from "../logger.js";
 import { hasLeft, sendEndNotice } from "../ui/end-notice.js";
+import { NICKNAME } from "./ids.js";
 import { startLoop, stopLoop } from "./runner.js";
-import { allStates, getRoleId, takeState } from "./store.js";
+import { allStates, getRoleId, getState, takeState } from "./store.js";
 
 /**
  * 타살버가 끝나면 뒷정리하고 알린다.
@@ -102,6 +103,9 @@ async function finish(
   const state = await takeState(guildId, userId);
   if (state === undefined) return false;
 
+  // 기록을 지우는 사이에 서버로 다시 들어왔으면 반복이 새로 돌고 있다. 한 번 더 멈춘다.
+  await stopLoop(guildId, userId);
+
   await cleanUp(client, guildId, state.userId, state.previousNickname);
 
   logger.info(
@@ -164,6 +168,33 @@ async function cleanUp(
   } catch (error) {
     logger.error(`타살버 뒷정리 실패 (${key(guildId, userId)})`, error);
   }
+}
+
+/**
+ * 나갔다 들어온 사람에게 **남은 기간만큼** 다시 건다. 걸려 있지 않으면 아무것도 하지 않는다.
+ *
+ * 끝나는 예약은 나가 있는 동안에도 살아 있으므로 건드리지 않는다. 되돌릴 별명도 처음
+ * 걸 때 적어 둔 것 그대로다.
+ */
+export async function resumeTasalbeo(member: GuildMember): Promise<boolean> {
+  const { client, guild, id } = member;
+
+  const roleId = await getRoleId(guild.id);
+  const state = await getState(guild.id, id);
+  if (state === undefined || state.until <= Date.now()) return false;
+
+  // 여기부터 별명을 보낼 때까지 기다리는 것이 없어야 한다. 그 사이에 타살버가 풀리면
+  // 뒷정리가 먼저 지나가고, 뒤늦게 붙인 별명은 되돌릴 사람이 없다.
+  if (roleId !== null) startLoop(client, guild.id, id, roleId);
+
+  try {
+    await member.setNickname(NICKNAME, "타살버 — 다시 들어옴");
+  } catch (error) {
+    logger.warn(`타살버: 다시 들어온 사람의 별명을 바꾸지 못했습니다 (${key(guild.id, id)})`, error);
+  }
+
+  logger.info(`타살버: 다시 들어온 사람에게 이어서 겁니다 (${key(guild.id, id)})`);
+  return true;
 }
 
 /** 부팅 시 저장된 타살버를 되살린다. 이미 지난 것은 바로 정리한다. */

@@ -243,7 +243,11 @@ const fakeClient = {
   user: { id: "999999999999999999" },
   users: { fetch: async () => ({ id: MOD, username: "관리자" }) },
   channels: { fetch: async () => null },
-  guilds: { fetch: async () => ({ members: { fetch: async () => null } }) },
+  guilds: {
+    fetch: async () => ({
+      members: { fetch: async () => null, removeRole: async () => undefined, edit: async () => undefined },
+    }),
+  },
 };
 
 const restored = await scheduler.restoreTasalbeo(fakeClient);
@@ -253,6 +257,47 @@ await new Promise((resolve) => setTimeout(resolve, 80));
 assert("이미 끝난 건 정리됨", (await store.getState(G, "888888888888888888")) === undefined);
 assert("아직 남은 건 그대로", (await store.getState(G, U)) !== undefined);
 assert("  └ 역할 반복도 되살림", runner.isLooping(G, U) === true);
+
+console.log("\n=== 11. 나갔다 들어와도 이어진다 ===");
+const { default: memberAdd } = await import(`${DIST}/events/guild-member-add.js`);
+const nicknames = [];
+const joining = (id) => ({
+  id,
+  client: fakeClient,
+  guild: { id: G },
+  setNickname: async (nickname) => void nicknames.push(nickname),
+});
+
+assert("들어오는 것을 들음", memberAdd.name === "guildMemberAdd", memberAdd.name);
+
+runner.stopAllLoops(); // 나가 있는 동안 역할 요청이 계속 실패해 포기한 상태
+await memberAdd.execute(joining(U));
+assert("역할 반복을 다시 돌림", runner.isLooping(G, U) === true);
+assert("  └ 별명도 다시 붙임", nicknames.join(",") === ids.NICKNAME, nicknames.join(","));
+assert("  └ 되돌릴 별명은 처음 것 그대로", (await store.getState(G, U)).previousNickname === "원래별명");
+
+await memberAdd.execute(joining("888888888888888888"));
+assert("이미 끝난 사람은 그냥 들어옴", runner.isLooping(G, "888888888888888888") === false && nicknames.length === 1);
+
+// 푸는 것과 들어오는 것이 겹쳐도 반복이 남으면 안 된다 — 멈출 기록이 이미 없다.
+// 어느 틈에 끼어들지 모르므로 한쪽을 한 걸음씩 늦춰 가며 전부 겹쳐 본다 (음수면 들어오기가 먼저).
+const target = await store.getState(G, U);
+const left = [];
+for (let steps = -20; steps <= 20; steps += 1) {
+  await store.setState(G, { ...target });
+  const pair = [
+    () => scheduler.releaseTasalbeo(fakeClient, G, U, MOD),
+    () => memberAdd.execute(joining(U)),
+  ];
+  if (steps < 0) pair.reverse();
+
+  const earlier = pair[0]();
+  for (let step = 0; step < Math.abs(steps); step += 1) await null;
+  await Promise.all([earlier, pair[1]()]);
+  if (runner.isLooping(G, U)) left.push(steps);
+  runner.stopAllLoops();
+}
+assert("푸는 순간 들어와도 반복이 안 남음", left.length === 0, `남은 걸음: ${left.join(",")}`);
 
 // 타이머를 남기면 프로세스가 안 끝난다.
 scheduler.cancelEnd(G, U);

@@ -148,6 +148,7 @@ src/
 ├─ events/                ← 이벤트 파일을 여기에 추가
 │  ├─ client-ready.ts
 │  ├─ interaction-create.ts   모든 인터랙션 라우팅 + 에러 처리
+│  ├─ guild-member-add.ts     타살버가 걸린 채 나갔다 들어온 사람에게 다시 걺
 │  ├─ guild-member-update.ts  타임아웃이 중간에 풀리는 것을 잡음
 │  └─ message-create.ts       `!y` 디버그 + 타살버 대상의 메시지에 반응 달기
 ├─ ui/
@@ -282,15 +283,15 @@ export default defineCommand({
 `src/events/` 에 `defineEvent` 를 default export 하면 자동 연결됩니다. `execute` 의 인자 타입은 이벤트 이름에서 추론됩니다.
 
 ```ts
-// src/events/guild-member-add.ts
+// src/events/guild-member-remove.ts
 import { Events } from "discord.js";
 
 import { defineEvent } from "../types.js";
 
 export default defineEvent({
-  name: Events.GuildMemberAdd,
+  name: Events.GuildMemberRemove,
   execute(member) {
-    console.log(`${member.user.tag} 입장`);
+    console.log(`${member.user.tag} 퇴장`);
   },
 });
 ```
@@ -1345,6 +1346,12 @@ _personcartwheeling  _shuoooong  _wheelcart  _yup_dol_gi
 개수는 1개부터 쓸 수 있는 전부까지 무작위이고, 순서도 섞습니다.
 반응을 다는 데는 누가 보냈는지만 알면 되므로, 타살버 자체는 메시지 **내용을 읽지 않습니다**.
 (`MessageContent` 인텐트는 [디버그 명령](#디버그--y) 때문에 켜져 있습니다.)
+
+### 나갔다 들어와도 이어집니다
+
+서버를 나가면 디스코드가 역할과 별명을 벗겨 버립니다. 그래서 걸린 사람이 다시 들어오면
+[guild-member-add.ts](src/events/guild-member-add.ts) 가 **남은 기간만큼** 역할 반복과 별명을 다시 겁니다.
+나가 있는 동안에도 기간은 흐르고, 그 사이에 끝났으면 아무것도 하지 않습니다.
 
 ### 끝나면
 
@@ -2966,7 +2973,7 @@ CI 에서도 돕니다 — 워크플로가 **릴리스를 만들기 전에** 이
 | `wish` | 소원권 수량 변경 · 랭킹 · 첨부 · 모든 페이로드의 `toJSON()` |
 | `debug` | [`!y`](#디버그--y) 등급 판정 · 허용 목록 · 화면 전부 (세 등급 각각) |
 | `attendance` | [출헉](#출헉) 연속일수 · 보상 주기 · 이미지 · 하루 한 번 |
-| `tasalbeo` | [타살버](#타살버) 저장소 · 역할 · 반복 · 반응 · 재시작 복구 |
+| `tasalbeo` | [타살버](#타살버) 저장소 · 역할 · 반복 · 반응 · 재시작 복구 · 나갔다 들어오기 |
 | `nickname` | 뚜따이 · 바사삭 — 한 번에 하나만 도는지 · 실패하면 예약도 되돌리는지 · 막혔을 때 다시 하는지 |
 | `info` | [서버 정보 · 프로필](#서버-정보--프로필) 카드 |
 | `chat` | [채팅뻥](#채팅뻥) — 그 채널만 · 다시 켜지는지 · 스레드는 부모로 |
