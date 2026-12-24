@@ -141,7 +141,8 @@ function describeDataFile(file: DataFile): string {
   if (file.problem !== null) return speak(`**JSON 이 깨졌습니다** — \`${file.problem}\``);
   if (!file.exists) return "아직 없음 _(아무도 안 썼다는 뜻)_";
 
-  const head = `${formatBytes(file.bytes)} · 서버 **${file.guilds ?? 0}개** · 고침 ${
+  const guilds = file.guilds === null ? "" : ` · 서버 **${file.guilds}개**`;
+  const head = `${formatBytes(file.bytes)}${guilds} · 고침 ${
     file.modifiedAt === null ? "?" : countdown(file.modifiedAt)
   }`;
 

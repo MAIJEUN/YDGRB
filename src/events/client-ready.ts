@@ -1,8 +1,9 @@
-import { ActivityType, Events } from "discord.js";
+import { Events } from "discord.js";
 
 import { restoreGames } from "../games/runner.js";
 import { logger } from "../logger.js";
 import { restoreExpirySchedules } from "../nickname/scheduler.js";
+import { applyPresence } from "../presence/apply.js";
 import { restoreTasalbeo } from "../tasalbeo/scheduler.js";
 import { restoreTimeoutSchedules } from "../timeout/scheduler.js";
 import { defineEvent } from "../types.js";
@@ -28,7 +29,9 @@ export default defineEvent({
   async execute(client) {
     logger.info(`로그인 완료 — ${client.user.tag} (서버 ${client.guilds.cache.size}개)`);
 
-    client.user.setActivity({ name: "/소원권 패널", type: ActivityType.Listening });
+    await attempt("상태 메시지", () => applyPresence(client));
+    // 연결이 끊겼다가 **새로** 맺히면 디스코드 쪽 상태가 비어 있다. 그때마다 다시 건다.
+    client.on(Events.ShardReady, () => void attempt("상태 메시지", () => applyPresence(client)));
 
     // 뚜따이 기간이 걸려 있던 서버의 자동 바사삭 예약을 되살린다.
     const restored = await attempt("뚜따이 만료 예약", () => restoreExpirySchedules(client));
