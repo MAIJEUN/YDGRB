@@ -4,7 +4,7 @@
 // 않는 것처럼 보였다. 이제 끝날 때 버튼을 잠근다. 색과 내용, 그림은 그대로여야 한다(규칙 11).
 import { DIST, assert, finish } from "./_harness.mjs";
 
-const { lockedComponents } = await import(`${DIST}/ui/lock.js`);
+const { lockMessage, lockedComponents } = await import(`${DIST}/ui/lock.js`);
 
 const CDN = "https://cdn.discordapp.com/attachments/1/2/quiz.png";
 
@@ -70,6 +70,19 @@ assert(
   });
   const media = outside.components[0].items[0].media;
   assert("바깥 그림은 주소 그대로", media.url === "https://example.com/a.png" && media.width === undefined, JSON.stringify(media));
+}
+
+{
+  // V2 메시지는 첨부 목록이 비어 돌아온다. 그래도 그림이 남아야 한다.
+  let sent;
+  await lockMessage({
+    id: "1",
+    components: message.components,
+    attachments: new Map(),
+    edit: async (payload) => { sent = payload; },
+  });
+  assert("첨부 목록이 비어 와도 그림을 남김", JSON.stringify(sent?.attachments) === '[{"id":"900"}]', JSON.stringify(sent?.attachments));
+  assert("  └ 그림 주소도 살아 있음", sent?.components[0].components[1].items[0].media.url.startsWith(CDN));
 }
 
 console.log("\n=== 4. 잠글 것이 없으면 ===");

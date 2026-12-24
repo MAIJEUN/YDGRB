@@ -104,7 +104,8 @@ export async function linkToNext(client: Client, previous: TodayCheck, nextUrl: 
 
     // 남길 첨부는 없다(빈 목록) — 대신 같은 그림을 새로 올린다. 알림 막기 등은 렌더러가 정한다.
     await message.edit({
-      ...componentsEdit(components, []),
+      ...componentsEdit(components),
+      attachments: [],
       files: [new AttachmentBuilder(renderText(previous.text), { name: IMAGE_NAME })],
     });
     return true;

@@ -461,6 +461,29 @@ assert(
   attach.retained(fakeMessage).map((f) => f.id).join(",") === "101,102",
 );
 
+// 실제로 있었던 일: V2 메시지는 첨부 목록이 비어 돌아온다. 그걸 그대로 되돌려 보내면
+// 「전부 지우라」 가 되어, 그림이 붙은 소원을 수락하는 순간 그림이 사라진다.
+{
+  const url = (id, name) => `https://cdn.discordapp.com/attachments/1/${id}/${name}?ex=1&is=2&hm=3`;
+  const container = {
+    type: 17,
+    components: [
+      { type: 10, content: "### 새 소원" },
+      { type: 12, items: [{ media: { url: url("201", "a.png"), attachment_id: "201" } }, { media: { url: url("202", "b.png") } }] },
+      { type: 13, file: { url: url("203", "c.pdf"), attachment_id: "203" }, name: "c.pdf", size: 3 },
+    ],
+  };
+  const v2 = { attachments: new Map(), components: [{ toJSON: () => container }] };
+
+  assert("  └ 목록이 비어도 컴포넌트에서 찾음", attach.retained(v2).map((f) => f.id).join() === "201,202,203", JSON.stringify(attach.retained(v2)));
+  const shown = attach.shownMedia(v2);
+  assert("  └ 걸려 있던 그림을 그대로 이어 걺", shown.images.join() === [url("201", "a.png"), url("202", "b.png")].join(), JSON.stringify(shown.images));
+  assert("  └ 파일 카드는 attachment:// 로", shown.files.join() === "attachment://c.pdf", JSON.stringify(shown.files));
+
+  const none = { attachments: new Map(), components: [{ toJSON: () => ({ type: 10, content: "글만" }) }] };
+  assert("  └ 첨부가 없으면 칸을 안 만듦 (빈 배열은 「전부 지우라」)", !("attachments" in attach.keptAttachments(none)));
+}
+
 console.log("\n=== 7. 디스코드 페이로드 ===");
 const { collectCommands } = await import(`${DIST}/loaders/commands.js`);
 const { collectComponentHandlers } = await import(`${DIST}/loaders/components.js`);
@@ -833,7 +856,7 @@ assert(
   "원본은 같은 내용으로 다시 그림 (이미지·첨부 유지)",
   /interaction\.update\(\{[\s\S]*wishMessage\(wish\.content/u.test(decideBody),
 );
-assert("  └ 첨부를 id 그대로 다시 넘김", decideBody.includes("attachments: retained(interaction.message)"));
+assert("  └ 첨부를 id 그대로 다시 넘김", decideBody.includes("...keptAttachments(interaction.message)") && decideBody.includes("...shownMedia(interaction.message)"));
 assert("  └ 버튼은 눌리지 않는 상태로", decideBody.includes("wishDecidedRows(accepted)"));
 assert(
   "옛 임베드 메시지는 components 만 바꿈",
@@ -841,6 +864,11 @@ assert(
     decideBody.includes("interaction.update({ components: wishDecidedRows(accepted) })"),
 );
 assert("신청자에게 DM 도 보냄", decideBody.includes("notifyWisher("));
+assert(
+  "  └ 원본을 못 고쳐도 답글과 DM 은 나감",
+  updatePart.includes("try {") && updatePart.includes("처리한 소원의 버튼을 바꾸지 못했습니다"),
+  "처리는 이미 적혔다 — 여기서 던지면 아무에게도 안 알려지고 다시 누를 수도 없다",
+);
 
 console.log("\n=== 8-2. 소원 빌기 — 3초 안에 답하기 · 되돌리는 때 ===");
 //

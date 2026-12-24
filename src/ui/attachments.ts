@@ -1,6 +1,5 @@
-import { AttachmentBuilder } from "discord.js";
+import { AttachmentBuilder, ComponentType } from "discord.js";
 import type { Attachment, Message, ReadonlyCollection, Snowflake } from "discord.js";
-
 
 /**
  * 화면에 붙는 파일 하나.
@@ -27,7 +26,7 @@ export interface Attached {
  * Components V2 메시지에서는 컴포넌트가 가리킨 첨부만 그려지므로 두 벌로 보이지 않는다.
  *
  * 단, 메시지를 수정할 때는 남길 첨부를 id 로 명시해야 `attachment://` 참조가 풀리지 않는다
- * (`retained` 참고).
+ * (`keptAttachments` 참고).
  */
 
 export function isImage(file: Pick<Attached, "contentType">): boolean {
@@ -79,17 +78,114 @@ export function toUploadFiles(files: readonly Attached[]): AttachmentBuilder[] {
   return files.map((file) => new AttachmentBuilder(file.url, { name: file.name }));
 }
 
-/**
- * 메시지를 수정할 때 **그대로 남길** 첨부 목록.
- *
- * 수정 요청에 첨부를 아예 안 실으면 컨테이너의 `attachment://` 참조가 풀려 이미지가 사라진다.
- * 원래 붙어 있던 첨부를 id 그대로 다시 넘겨 주면 새로 올리지 않고 유지된다.
- */
-export function retained(message: Message): Attachment[] {
-  return Array.from(message.attachments.values());
+// ─────────────────────────────────────────────────────────────
+// 이미 나간 메시지를 고칠 때
+//
+// Components V2 메시지는 **첨부 목록(`message.attachments`)이 비어 돌아온다.** 그림이
+// 어디에도 없는 것이 아니라 컴포넌트 안에 있다 — 풀린 CDN 주소와 첨부 id 로. 그래서
+// 목록만 믿고 고치면 빈 목록이 나가고, 디스코드는 그걸 「첨부를 전부 지우라」로 읽는다.
+// ─────────────────────────────────────────────────────────────
+
+/** 컴포넌트를 훑는 데 필요한 것만. 검사가 이 모양으로 가짜 메시지를 만든다. */
+type Shown = Partial<Pick<Message, "components" | "attachments">>;
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+/** 쿼리(서명·만료)를 뗀 주소. 같은 파일인지 견줄 때 쓴다. */
+const bare = (url: string): string => url.split("?")[0] ?? url;
+
+/** 디스코드에 올라간 첨부의 주소 — `…/attachments/<채널>/<첨부 id>/<이름>` */
+const CDN_FILE = /^https:\/\/(?:cdn|media)\.discordapp\.(?:com|net)\/attachments\/\d+\/(\d+)\/([^/?#]+)/u;
+
+/** 그림을 담는 칸(`media`)과 파일 카드(`file`)의 이름. 컴포넌트마다 이 둘뿐이다. */
+export type MediaKey = "media" | "file";
+
+export function isMediaKey(key: string): key is MediaKey {
+  return key === "media" || key === "file";
 }
 
-/** 전송된 메시지에서 **영구** 첨부 정보를 읽어 온다 (URL 이 임시 업로드가 아닌 것으로 바뀐다). */
+/**
+ * 받아 온 미디어 칸의 주소를 **다시 보낼 수 있는 것**으로 바꾼다.
+ *
+ * 첨부 이름을 알면 처음 보낼 때처럼 `attachment://이름` 이다. 모르면 그림은 풀린 주소
+ * 그대로 두고(첨부를 남기는 한 그 주소는 살아 있다), 파일 카드는 `attachment://` 만
+ * 받으므로 카드에 적힌 이름을 쓴다.
+ */
+export function resendUrl(message: Shown, key: MediaKey, holder: Json): string {
+  const media = isObject(holder[key]) ? holder[key] : {};
+  const url = text(media["url"]) ?? "";
+  const files = Array.from(message.attachments?.values() ?? []);
+
+  const id = text(media["attachment_id"]);
+  const known = files.find((file) => file.id === id || bare(file.url) === bare(url))?.name;
+  if (known !== undefined) return `attachment://${known}`;
+  if (key === "media" || url.startsWith("attachment://")) return url;
+
+  const name = text(holder["name"]) ?? CDN_FILE.exec(url)?.[2];
+  return name === undefined ? url : `attachment://${name}`;
+}
+
+/** 메시지에 걸린 미디어 칸을 위에서부터 하나씩. */
+function* mediaHolders(message: Shown): Generator<{ readonly key: MediaKey; readonly holder: Json }> {
+  const queue: unknown[] = (message.components ?? []).map((component) => component.toJSON());
+
+  while (queue.length > 0) {
+    const node = queue.shift();
+    if (Array.isArray(node)) queue.unshift(...node);
+    if (!isObject(node)) continue;
+
+    for (const key of ["media", "file"] as const) if (isObject(node[key])) yield { key, holder: node };
+    queue.unshift(...Object.entries(node).filter(([key]) => !isMediaKey(key)).map(([, value]) => value));
+  }
+}
+
+/** 그 메시지에 걸려 있는 그림과 파일. 화면을 다시 그릴 때 그대로 이어 건다. 머리의 작은 그림은 뺀다. */
+export function shownMedia(message: Shown): { readonly images: string[]; readonly files: string[] } {
+  const found = Array.from(mediaHolders(message)).filter(
+    ({ holder }) => holder["type"] !== ComponentType.Thumbnail,
+  );
+  const pick = (wanted: MediaKey): string[] =>
+    found.filter(({ key }) => key === wanted).map(({ key, holder }) => resendUrl(message, key, holder));
+
+  return { images: pick("media"), files: pick("file") };
+}
+
+/** 메시지를 수정할 때 **그대로 남길** 첨부의 id. 목록에 없으면 컴포넌트에서 찾는다. */
+export function retained(message: Shown): { id: Snowflake }[] {
+  const ids = new Set<Snowflake>(Array.from(message.attachments?.values() ?? [], (file) => file.id));
+
+  for (const { key, holder } of mediaHolders(message)) {
+    const media = holder[key] as Json;
+    const id = text(media["attachment_id"]) ?? CDN_FILE.exec(text(media["url"]) ?? "")?.[1];
+    if (id !== undefined) ids.add(id);
+  }
+
+  return Array.from(ids, (id) => ({ id }));
+}
+
+/**
+ * 수정 요청에 얹을 `attachments` 칸.
+ *
+ * 붙어 있던 첨부를 id 그대로 다시 넘겨 주면 새로 올리지 않고 유지된다. **하나도 못
+ * 찾았으면 칸을 만들지 않는다** — 안 실은 것은 「건드리지 말라」 지만, 빈 배열은
+ * 「전부 지우라」 다.
+ */
+export function keptAttachments(message: Shown): { attachments?: { id: Snowflake }[] } {
+  const attachments = retained(message);
+  return attachments.length === 0 ? {} : { attachments };
+}
+
+/**
+ * 전송된 메시지에서 **영구** 첨부 정보를 읽어 온다 (URL 이 임시 업로드가 아닌 것으로 바뀐다).
+ *
+ * V2 메시지면 비어 있을 수 있다. 그때는 「첨부가 없다」 가 아니라 「모른다」 이므로, 이미
+ * 알고 있던 것을 이 빈 목록으로 덮으면 안 된다.
+ */
 export function fromMessage(message: Message): Attached[] {
   return Array.from(message.attachments.values(), (file) => ({
     name: file.name,

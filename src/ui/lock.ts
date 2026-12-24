@@ -2,7 +2,7 @@ import { ButtonStyle, ComponentType } from "discord.js";
 import type { Message, MessageEditOptions } from "discord.js";
 
 import { logger } from "../logger.js";
-import { retained } from "./attachments.js";
+import { isMediaKey, keptAttachments, resendUrl } from "./attachments.js";
 import { componentsEdit } from "./response.js";
 
 /**
@@ -33,27 +33,8 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** 쿼리(서명·만료)를 뗀 주소. 같은 파일인지 견줄 때 쓴다. */
-const bare = (url: string): string => url.split("?")[0] ?? url;
-
-/**
- * 받아 온 미디어 칸을 **보낼 수 있는 모양**으로 되돌린다.
- *
- * 디스코드가 돌려주는 것은 이미 풀린 CDN 주소(서명이 붙어 며칠 뒤 만료된다)다. 그대로
- * 다시 보내면 그 주소를 바깥 그림으로 물어 버려 언젠가 깨진다. 이 메시지에 붙은 첨부라면
- * 처음 보낼 때처럼 `attachment://이름` 으로 되돌려 첨부를 계속 가리키게 한다.
- */
-function resend(media: Json, files: ReadonlyMap<string, string>, byUrl: ReadonlyMap<string, string>): Json {
-  const url = typeof media["url"] === "string" ? media["url"] : "";
-  const id = typeof media["attachment_id"] === "string" ? media["attachment_id"] : undefined;
-  const name = (id === undefined ? undefined : files.get(id)) ?? byUrl.get(bare(url));
-
-  return { url: name === undefined ? url : `attachment://${name}` };
-}
-
 interface Walk {
-  readonly files: ReadonlyMap<string, string>;
-  readonly byUrl: ReadonlyMap<string, string>;
+  readonly message: Pick<Message, "components" | "attachments">;
   /** 새로 잠근 수. 0이면 고칠 것이 없다. */
   locked: number;
 }
@@ -64,8 +45,9 @@ function lockNode(node: unknown, walk: Walk): unknown {
 
   const next: Json = {};
   for (const [key, value] of Object.entries(node)) {
-    next[key] = (key === "media" || key === "file") && isObject(value)
-      ? resend(value, walk.files, walk.byUrl)
+    // 받아 온 미디어 칸에는 풀린 주소와 크기 같은 것이 딸려 있다. 보낼 때는 주소만 싣는다.
+    next[key] = isMediaKey(key) && isObject(value)
+      ? { url: resendUrl(walk.message, key, node) }
       : lockNode(value, walk);
   }
 
@@ -87,12 +69,7 @@ export function lockedComponents(message: Pick<Message, "components" | "attachme
   readonly components: unknown[];
   readonly locked: number;
 } {
-  const attachments = Array.from(message.attachments.values());
-  const walk: Walk = {
-    files: new Map(attachments.map((file) => [file.id, file.name])),
-    byUrl: new Map(attachments.map((file) => [bare(file.url), file.name])),
-    locked: 0,
-  };
+  const walk: Walk = { message, locked: 0 };
 
   const components = message.components.map((component) => lockNode(component.toJSON(), walk));
   return { components, locked: walk.locked };
@@ -110,9 +87,10 @@ export async function lockMessage(message: Message): Promise<boolean> {
     if (locked === 0) return false;
 
     // 붙어 있던 그림을 그대로 남긴다. 안 실으면 `attachment://` 가 가리킬 것이 없어진다.
-    await message.edit(
-      componentsEdit(components as NonNullable<MessageEditOptions["components"]>, retained(message)),
-    );
+    await message.edit({
+      ...componentsEdit(components as NonNullable<MessageEditOptions["components"]>),
+      ...keptAttachments(message),
+    });
     return true;
   } catch (error) {
     logger.debug(`잠그지 못했습니다 (${message.id})`, error);

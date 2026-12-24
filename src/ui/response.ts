@@ -409,17 +409,15 @@ export function messageEdit(options: MessageOptions): MessageEditOptions {
  * 이미 나간 메시지의 컴포넌트를 **받아 온 그대로** 다시 실을 때 — 버튼만 잠그는 [잠금](lock.ts).
  *
  * 컨테이너를 새로 짓지 않는다. 다시 그리면 게임이 이미 치운 내용이 빠지고 색이 바뀔 수
- * 있다(규칙 11). 붙어 있던 첨부는 넘겨받은 그대로 남긴다.
+ * 있다(규칙 11). 붙어 있던 첨부를 남기는 일은 부르는 쪽이 한다 (`keptAttachments`).
  */
 export function componentsEdit(
   components: NonNullable<MessageEditOptions["components"]>,
-  attachments: NonNullable<MessageEditOptions["attachments"]>,
 ): MessageEditOptions {
   return {
     components,
     flags: [MessageFlags.IsComponentsV2],
     allowedMentions: NO_PINGS,
-    attachments,
   };
 }
 

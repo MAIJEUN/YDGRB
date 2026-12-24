@@ -1792,8 +1792,12 @@ components[0].components[2].items[0].media.url
 > **메시지를 수정할 때는 남길 첨부를 반드시 다시 넘기세요.** `attachment://` 참조는 그 요청의
 > 첨부 목록을 기준으로 풀립니다. 아무것도 안 넘기면 참조가 깨져 이미지와 파일이 함께 사라집니다.
 >
-> [`retained(message)`](src/ui/attachments.ts) 가 원래 붙어 있던 첨부를 id 그대로 돌려주고,
-> 수락/거절은 그것을 `attachments` 에 실어 보냅니다. 새로 업로드하지 않고 유지만 합니다.
+> [`keptAttachments(message)`](src/ui/attachments.ts) 가 원래 붙어 있던 첨부를 id 그대로 돌려주고,
+> 수락/거절은 그것을 요청에 얹어 보냅니다. 새로 업로드하지 않고 유지만 합니다.
+>
+> **`message.attachments` 만 믿으면 안 됩니다.** Components V2 메시지는 이 목록이 비어 돌아옵니다.
+> 그대로 되돌려 보내면 「전부 지우라」 가 되어 그림이 사라집니다. 그래서 컴포넌트 안에 적힌
+> 첨부 id 까지 찾고, 걸려 있던 그림은 `shownMedia(message)` 로 이어 겁니다.
 
 ### 수량 변경은 한 곳에서만
 
@@ -3028,7 +3032,7 @@ CI 에서도 돕니다 — 워크플로가 **릴리스를 만들기 전에** 이
 | Components V2 메시지가 400 에러 | `MessageFlags.IsComponentsV2` 를 켠 메시지에는 `content`/`embeds` 를 같이 못 씁니다. 렌더러를 거치면 이 조합이 나올 수 없습니다 |
 | 옛 메시지 갱신이 400 에러 | 임베드로 만든 메시지는 컨테이너로 바꿀 수 없습니다(그 반대도). `message.flags.has(IsComponentsV2)` 로 갈라서 처리하세요 |
 | `COMPONENT_CUSTOM_ID_DUPLICATED` | 한 메시지 안에 같은 `customId` 가 두 번. 비활성 버튼도 검사 대상입니다 — 페이지네이션에서 이전/다음 목표 페이지를 범위로 깎으면 같아질 수 있으니 깎지 마세요 |
-| 메시지를 수정하니 첨부파일이 사라짐 | 남길 첨부를 다시 넘기지 않아 `attachment://` 참조가 풀린 것. [`retained(message)`](src/ui/attachments.ts) 를 `attachments` 에 실으세요 |
+| 메시지를 수정하니 첨부파일이 사라짐 | 남길 첨부를 다시 넘기지 않아 `attachment://` 참조가 풀린 것. [`keptAttachments(message)`](src/ui/attachments.ts) 를 요청에 얹으세요 |
 | 「소원을 빌 수 없습니다」 | 관리자 패널 > 설정 에서 전달 채널을 먼저 지정해야 합니다 |
 | 소원이 채널로 안 감 | 봇이 그 채널에 **메시지 보내기** 권한이 있는지 확인 (실패하면 소원권은 자동 환불됩니다) |
 | `Used disallowed intents` | 위 "주의할 점 1" 참고. 봇이 콘솔에 어느 것을 켜야 하는지 적어 줍니다 |

@@ -15,8 +15,9 @@ import {
   fromMessage,
   galleryFiles,
   galleryImages,
+  keptAttachments,
   prepareUploads,
-  retained,
+  shownMedia,
   toUploadFiles,
 } from "../ui/attachments.js";
 import {
@@ -617,9 +618,11 @@ async function submitWish(interaction: ComponentInteraction, guildId: string): P
   // 빈 사람은 소원권을 돌려받고, 소원은 처리할 길 없이 걸려 있게 된다.
 
   try {
-    // 임시 URL 을 메시지에 붙은 영구 URL 로 교체해 둔다.
+    // 임시 URL 을 메시지에 붙은 영구 URL 로 교체해 둔다. 목록이 비어 돌아오면(V2 메시지가
+    // 그렇다) 받아 둔 이름이라도 남기게 건드리지 않는다.
     // 실패해도 수락·거절에는 지장이 없다 — 그쪽은 customId 의 소원 id 로 기록을 찾는다.
-    await attachWishMessage(guildId, wish.id, message.id, fromMessage(message));
+    const saved = fromMessage(message);
+    await attachWishMessage(guildId, wish.id, message.id, saved.length === 0 ? undefined : saved);
   } catch (error) {
     logger.error(`소원 메시지를 기록에 붙이지 못했습니다 (${wish.id})`, error);
   }
@@ -719,22 +722,31 @@ async function decideWish(
   // ① 원본은 **내용도 색도 그대로** 두고 눌리지 않는 버튼으로만 바꾼다.
   //    이미지와 첨부가 여기 붙어 있어서, 결과를 원본에 덮어쓰면 그게 날아간다.
   //    색을 결과 색으로 갈지 않는 이유는 [wishMessage] 에 적어 두었다.
-  if (interaction.message.flags.has(MessageFlags.IsComponentsV2)) {
-    // 컨테이너가 곧 메시지 전체라 버튼만 따로 갈아 끼울 수 없다 — 같은 내용으로 다시 그린다.
-    // 이때 원래 붙어 있던 첨부를 id 그대로 다시 넘겨야 `attachment://` 참조가 풀리지 않는다.
-    const requester = await fetchUser(interaction, wish.userId);
+  //
+  //    못 고쳐도 멈추지 않는다. 처리는 이미 적혔고 환불도 끝났다 — 여기서 던지면 결과도
+  //    DM 도 안 나가고, 다시 눌러도 「이미 처리된 소원」 이라 알릴 길이 없다.
+  try {
+    if (interaction.message.flags.has(MessageFlags.IsComponentsV2)) {
+      // 컨테이너가 곧 메시지 전체라 버튼만 따로 갈아 끼울 수 없다 — 같은 내용으로 다시 그린다.
+      // 그림은 기록이 아니라 **지금 이 메시지에 걸린 것**을 이어 건다. 원래 붙어 있던 첨부도
+      // id 그대로 다시 넘겨야 참조가 풀리지 않는다.
+      const requester = await fetchUser(interaction, wish.userId);
 
-    await interaction.update({
-      ...updateResponse({
-        ...wishMessage(wish.content, requester, wish.attachments, wish.id),
-        rows: wishDecidedRows(accepted),
-      }),
-      attachments: retained(interaction.message),
-    });
-  } else {
-    // 이 규칙을 정하기 전에 올라간 임베드 메시지 — 메시지의 V2 여부는 나중에 못 바꾼다.
-    // embeds / attachments 를 아예 넘기지 않으면 디스코드가 그 필드를 손대지 않는다.
-    await interaction.update({ components: wishDecidedRows(accepted) });
+      await interaction.update({
+        ...updateResponse({
+          ...wishMessage(wish.content, requester, wish.attachments, wish.id),
+          ...shownMedia(interaction.message),
+          rows: wishDecidedRows(accepted),
+        }),
+        ...keptAttachments(interaction.message),
+      });
+    } else {
+      // 이 규칙을 정하기 전에 올라간 임베드 메시지 — 메시지의 V2 여부는 나중에 못 바꾼다.
+      // embeds / attachments 를 아예 넘기지 않으면 디스코드가 그 필드를 손대지 않는다.
+      await interaction.update({ components: wishDecidedRows(accepted) });
+    }
+  } catch (error) {
+    logger.warn(`소원권: 처리한 소원의 버튼을 바꾸지 못했습니다 (${wish.id})`, error);
   }
 
   // ② 결과는 원본을 덮지 않고 **답글**로 남긴다. 결과 색은 여기가 쓴다.
