@@ -130,6 +130,12 @@ export async function abandon(session: GameSession): Promise<void> {
   cancelClose(session.guildId, session.id);
   live.delete(session.id);
   releaseOpening(session.id);
+  await clear(session);
+}
+
+/** 판을 치운다 — 저장된 판과, 게임이 그 판 몫으로 들고 있던 것까지. */
+async function clear(session: GameSession): Promise<void> {
+  getGame(session.gameId)?.forget?.(session.id);
   await dropSession(session.guildId, session.id);
 }
 
@@ -235,7 +241,7 @@ export async function expireRecruiting(
     await replaceMessage(client, closed, cancelledView(game, closed, host, reason));
   }
 
-  await dropSession(guildId, sessionId);
+  await clear(session);
 }
 
 /** 지금 시작한다. 인원이 모자라면 아무것도 하지 않고 false. */
@@ -604,10 +610,15 @@ async function end(
       // 게임이 뭐라고 끝맺었든, 사람이 끊은 판이면 누가 끊었는지는 남아야 한다.
       endedView(game, ended, host, result, stoppedBy.get(session.id)),
     );
-
-    await dropSession(session.guildId, session.id);
   } catch (error) {
     logger.error(`게임 ${game.id} 마무리 실패 (${session.id})`, error);
+  }
+
+  // 알리다 막혔어도 판은 치운다. 남겨 두면 그 채널이 막힌다.
+  try {
+    await clear(session);
+  } catch (error) {
+    logger.error(`게임 ${game.id} 판을 치우지 못했습니다 (${session.id})`, error);
   } finally {
     finished.delete(session.id);
   }
@@ -674,7 +685,7 @@ async function abort(
     await replaceMessage(client, session, cancelledView(game, session, host, reason));
   }
 
-  await dropSession(session.guildId, session.id);
+  await clear(session);
 }
 
 // ─────────────────────────────────────────────────────────────

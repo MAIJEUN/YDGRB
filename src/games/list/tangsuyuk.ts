@@ -132,6 +132,7 @@ export default defineGame({
   // 판마다 다르므로 커맨드가 `body` 로 넘긴다. 이건 그것이 없을 때의 자리다.
   description: chainBody(false),
   mode: "instant",
+  forget: dropChain,
 
   start(context) {
     // 사슬은 판을 열 때 놓여 있다. 여기서 따로 할 일이 없다.

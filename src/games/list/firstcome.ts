@@ -177,6 +177,7 @@ export default defineGame({
   name: "선착순",
   description: speak("버튼을 눌러 자리를 잡습니다."),
   mode: "instant",
+  forget: dropRace,
 
   start(context) {
     // 목표는 판을 열 때 맡겨져 있다. 여기서 따로 할 일이 없다.

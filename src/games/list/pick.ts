@@ -242,6 +242,7 @@ export default defineGame({
   name: "찍기대작전",
   description: speak("숫자 하나를 찍습니다. 고른 숫자와 같으면 이깁니다."),
   mode: "instant",
+  forget: dropPick,
 
   start(context) {
     // 방식과 선택지 수는 판을 열 때 맡겨져 있다. 여기서 따로 할 일이 없다.

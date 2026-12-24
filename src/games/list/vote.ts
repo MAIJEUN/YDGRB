@@ -231,6 +231,7 @@ const vote = defineGame({
   // 「참가」가 곧 출마다 — 공약을 적고 제출해야 후보가 된다.
   joinModal: pledgeModal,
   onLeave: removeCandidate,
+  forget: dropPoll,
 
   // **투표하는 동안만** 후보 목록을 낸다. 모으는 동안에는 형식이 정한 모집 패널 그대로다 —
   // 그때 필요한 것은 누가 들어왔나와 몇 명 남았나이고, 그건 골격이 이미 적는다.

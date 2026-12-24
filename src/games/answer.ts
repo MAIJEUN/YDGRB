@@ -156,8 +156,12 @@ export function readImages(interaction: ModalSubmitInteraction, stashKey?: strin
 
 export const answerGame: Pick<
   GameDefinition,
-  "start" | "media" | "onMessage" | "onTimeout"
+  "start" | "media" | "forget" | "onMessage" | "onTimeout"
 > = {
+  forget(sessionId) {
+    rounds.delete(sessionId);
+  },
+
   /** 문제에 딸려 온 그림. 두 퀴즈가 같은 자리에 맡겨 두므로 여기서 한 번만 꺼낸다. */
   media(session) {
     return mediaOf(session.id);

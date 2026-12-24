@@ -350,6 +350,17 @@ console.log("\n=== 8-2. 재시작 ===");
   assert("  └ 채널이 막히지 않음", (await store.getSession(G, opened.session.id)) === undefined);
   assert("  └ 중단됐다고 알림", JSON.stringify(client.sent.at(-1)?.payload ?? {}).includes("다시 켜지면서 중단"));
 }
+{
+  // 끝난 판만 치우면 접힌 판의 투표함이 봇이 꺼질 때까지 쌓인다.
+  const client = makeClient();
+  poll.keepPoll("cafe0001");
+  const cancelled = await runner.openGame(vote, G, CH, host, { prepare: poll.keepPoll });
+  await runner.stopGame(client, G, cancelled.session.id, host, HOST);
+
+  assert("접힌 판의 투표함도 치움", poll.pollOf(cancelled.session.id) === undefined);
+  assert("  └ 다른 판 것은 그대로", poll.pollOf("cafe0001") !== undefined);
+  poll.dropPoll("cafe0001");
+}
 
 // ── 9. 몇 명인지는 뜨고, 누구인지는 안 뜬다 ────────────────
 console.log("\n=== 9. 몇 명인지는 뜨고, 누구인지는 안 뜬다 ===");

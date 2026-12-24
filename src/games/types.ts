@@ -223,6 +223,14 @@ export interface GameDefinition {
   onMessage?(context: GameContext, message: Message<true>): Awaitable<void>;
 
   /**
+   * 판이 사라졌다 — 게임이 그 판 몫으로 **메모리에 들고 있던 것**을 버린다.
+   *
+   * 끝났든 접혔든 터졌든 판이 치워질 때마다 불린다. 끝날 때만 버리면 취소된 판의 정답과
+   * 그림이 봇이 꺼질 때까지 쌓인다. 이미 버린 뒤에 불려도 괜찮아야 한다.
+   */
+  forget?(sessionId: string): void;
+
+  /**
    * 기간이 다 됐을 때. 안 만들면 골격이 그냥 끝낸다.
    *
    * 기간은 판을 열 때 `durationSeconds` 로 준다.
