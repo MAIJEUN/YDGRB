@@ -671,6 +671,86 @@ assert(
   assert("없는 판을 또 종료해도 조용히", (await runner.stopGame(client, G, session.id, host, HOST)) === false);
 }
 
+// ── 11.7. 여는 절차 ────────────────────────────────────────
+//
+// 판은 화면보다 먼저 저장된다. 화면을 못 띄웠는데 판만 남으면 그 채널은 「이미 판이 돌고
+// 있어요」 로 막히고, 끝낼 버튼도 없다.
+console.log("\n=== 11.7. 여는 절차 ===");
+const { openGameHere, openPending } = await import(`${DIST}/games/command.js`);
+
+/** 명령을 친 사람의 인터랙션. 무엇을 어떤 차례로 불렀는지 남긴다. */
+function makeInteraction(client, channelId, { failing = false } = {}) {
+  const calls = [];
+  const post = async (kind, payload) => {
+    calls.push(kind);
+    if (failing) throw new Error("올리지 못함");
+    return client.makeChannel(channelId).send(payload);
+  };
+
+  return {
+    calls,
+    client,
+    guildId: G,
+    channel: { id: channelId },
+    user: host,
+    memberPermissions: null,
+    inCachedGuild: () => true,
+    deferReply: async () => { calls.push("defer"); },
+    editReply: (payload) => post("edit", payload),
+    reply: async (payload) => ({ resource: { message: await post("reply", payload) } }),
+  };
+}
+
+registry.registerGame({
+  id: "photo",
+  name: "그림판",
+  description: "그림이 붙는 판.",
+  mode: "instant",
+  media: () => [{ name: "a.png", url: "https://cdn/a.png", size: 1, contentType: "image/png" }],
+  start: () => {},
+});
+
+for (const [label, gameId, channelId, expected] of [
+  ["그림이 없으면 바로 답함", "chat", "888888888888888890", "reply"],
+  ["그림이 있으면 먼저 받았다고 답함 (3초를 넘기기 쉽다)", "photo", "888888888888888891", "defer,edit"],
+]) {
+  const client = makeClient();
+  const ok = makeInteraction(client, channelId);
+  await openGameHere(ok, registry.getGame(gameId), {});
+  assert(label, ok.calls.join() === expected, ok.calls.join());
+
+  const running = await store.activeInChannel(G, channelId);
+  assert("  └ 판에 메시지가 붙음", running?.messageId !== null && running?.messageId !== undefined, JSON.stringify(running));
+  await runner.stopGame(client, G, running.id, host, HOST);
+
+  const broken = makeInteraction(client, channelId, { failing: true });
+  const thrown = await openGameHere(broken, registry.getGame(gameId), {}).then(() => null, (error) => error);
+  assert("  └ 화면을 못 띄우면 오류를 알림", thrown instanceof Error);
+  assert("  └ 판은 남지 않아 채널이 막히지 않음", (await store.activeInChannel(G, channelId)) === undefined);
+}
+{
+  const client = makeClient();
+  client.channels.fetch = async (id) => ({ id, isSendable: () => false });
+  const thrown = await openPending(client, {
+    game: registry.getGame("chat"), options: {}, guildId: G, channelId: "888888888888888892", host,
+  }).then(() => null, (error) => error);
+
+  assert("「접고 시작」 이 못 올리면 열었다고 하지 않음", thrown instanceof Error);
+  assert("  └ 판도 안 남음", (await store.activeInChannel(G, "888888888888888892")) === undefined);
+}
+{
+  // 저장된 판은 도는 중인데 돌리는 것이 없는 상태 — 그래도 「종료」 로 풀려야 한다.
+  const client = makeClient();
+  const stuck = {
+    id: "eeee5555", gameId: "chat", guildId: G, channelId: "888888888888888893",
+    title: null, body: null, messageId: null, hostId: HOST, players: [], phase: "playing",
+    openedAt: Date.now(), closesAt: null,
+  };
+  await store.openSession(stuck);
+  await runner.stopGame(client, G, stuck.id, host, HOST);
+  assert("돌리는 것이 없는 판도 「종료」 로 접힘", (await store.getSession(G, stuck.id)) === undefined);
+}
+
 // ── 12. 제목 ───────────────────────────────────────────────
 console.log("\n=== 12. 제목 ===");
 {

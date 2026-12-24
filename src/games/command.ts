@@ -2,6 +2,7 @@ import { ActionRowBuilder, PermissionFlagsBits, TextInputBuilder, TextInputStyle
 import type {
   ChatInputCommandInteraction,
   Client,
+  Message,
   ModalSubmitInteraction,
   Attachment,
   SlashCommandAttachmentOption,
@@ -15,12 +16,12 @@ import {
   formatDuration,
   parseDuration,
 } from "../time.js";
-import { channelMessage, messageLink, response } from "../ui/response.js";
+import { channelMessage, editResponse, messageLink, response } from "../ui/response.js";
 import type { MessageOptions } from "../ui/response.js";
 import { IMAGE_OPTION, MAX_TITLE_LENGTH, TITLE_OPTION } from "./ids.js";
 import { keepPending, type PendingOpen } from "./pending.js";
 import { getGame } from "./registry.js";
-import { attach, openGame } from "./runner.js";
+import { abandon, attach, openGame } from "./runner.js";
 import type { OpenOptions, OpenResult } from "./runner.js";
 import type { GameDefinition, GameSession } from "./types.js";
 import { busyView, refusedView } from "./views.js";
@@ -166,11 +167,31 @@ export async function openGameHere(
     return false;
   }
 
-  await interaction.reply(response(opened.view));
-  const message = await interaction.fetchReply();
+  try {
+    const message = await showPanel(interaction, opened.view);
+    await attach(interaction.client, game, opened.session, message, interaction.user);
+  } catch (error) {
+    await abandon(opened.session);
+    throw error;
+  }
 
-  await attach(interaction.client, game, opened.session, message, interaction.user);
   return true;
+}
+
+/**
+ * 판 화면을 이 인터랙션의 답으로 띄우고 그 메시지를 돌려준다.
+ *
+ * 그림이 있으면 **먼저 「받았다」고 답해 둔다.** 내려받아 다시 올리는 데 3초를 넘기기 쉽고,
+ * 그러면 디스코드가 인터랙션을 버려 판만 열리고 화면은 안 뜬다.
+ */
+async function showPanel(interaction: GameOpener, view: MessageOptions): Promise<Message> {
+  if ((view.uploads ?? []).length > 0) {
+    await interaction.deferReply();
+    return interaction.editReply(editResponse(view));
+  }
+
+  const sent = await interaction.reply({ ...response(view), withResponse: true });
+  return sent.resource?.message ?? (await interaction.fetchReply());
 }
 
 /**
@@ -218,11 +239,18 @@ export async function openPending(client: Client, open: PendingOpen): Promise<Op
   const opened = await openGame(open.game, open.guildId, open.channelId, open.host, open.options);
   if (!opened.ok) return opened;
 
-  const channel = await client.channels.fetch(open.channelId).catch(() => null);
-  if (channel === null || !channel.isTextBased() || !channel.isSendable()) return opened;
+  try {
+    const channel = await client.channels.fetch(open.channelId);
+    if (channel === null || !channel.isSendable()) {
+      throw new Error(`메시지를 보낼 수 없는 채널입니다: ${open.channelId}`);
+    }
 
-  const message = await channel.send(channelMessage(opened.view));
-  await attach(client, open.game, opened.session, message, open.host);
+    const message = await channel.send(channelMessage(opened.view));
+    await attach(client, open.game, opened.session, message, open.host);
+  } catch (error) {
+    await abandon(opened.session);
+    throw error;
+  }
 
   return opened;
 }

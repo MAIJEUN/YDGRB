@@ -387,6 +387,7 @@ export function editResponse(options: MessageOptions): InteractionEditReplyOptio
     components: [buildContainer(options)],
     flags: [MessageFlags.IsComponentsV2],
     allowedMentions: NO_PINGS,
+    ...uploaded(options),
   };
 }
 

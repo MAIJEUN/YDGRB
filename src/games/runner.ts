@@ -105,13 +105,30 @@ export async function openGame(
   const opened = await openSession(session);
   if (!opened.ok) return { ok: false, running: opened.running };
 
-  options.prepare?.(session.id);
+  try {
+    options.prepare?.(session.id);
 
-  return {
-    ok: true,
-    session,
-    view: recruiting ? recruitView(game, session, host) : startedView(game, session, host),
-  };
+    return {
+      ok: true,
+      session,
+      view: recruiting ? recruitView(game, session, host) : startedView(game, session, host),
+    };
+  } catch (error) {
+    await abandon(session);
+    throw error;
+  }
+}
+
+/**
+ * 열다 만 판을 **없던 일로** 한다 — 화면을 띄우지 못했을 때 부른다.
+ *
+ * 판은 화면보다 먼저 저장된다. 그대로 두면 채널에는 아무것도 없는데 「이미 판이 돌고
+ * 있어요」 로 막히고, 끝낼 버튼도 없어 봇을 껐다 켤 때까지 그 채널에서 게임을 못 한다.
+ */
+export async function abandon(session: GameSession): Promise<void> {
+  cancelClose(session.guildId, session.id);
+  live.delete(session.id);
+  await dropSession(session.guildId, session.id);
 }
 
 /** 판을 띄운 메시지를 붙인다. 여기서부터 시계가 돈다. */
@@ -285,6 +302,13 @@ export async function stopGame(
   }
 
   if (session.phase !== "playing") return false;
+
+  // 저장된 판은 도는 중인데 돌리는 것이 없다 — 마무리를 맡길 게임이 없으니 그대로 접는다.
+  // 여기서 그냥 돌아가면 그 채널은 「이미 판이 돌고 있어요」 로 계속 막힌다.
+  if (!live.has(sessionId) && !finished.has(sessionId)) {
+    await abort(client, session, speak(`<@${byId}> 님이 판을 접었습니다.`), host);
+    return true;
+  }
 
   stoppedBy.set(sessionId, byId);
   try {
