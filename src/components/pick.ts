@@ -16,6 +16,7 @@ import pick, {
 import { liveGame, refreshPanel } from "../games/runner.js";
 import type { GameContext } from "../games/types.js";
 import { noticeView, refusedView, startedView } from "../games/views.js";
+import { logger } from "../logger.js";
 import { defineComponentHandler, type ComponentInteraction } from "../types.js";
 import { lockMessage } from "../ui/lock.js";
 import { response, updateResponse } from "../ui/response.js";
@@ -187,7 +188,12 @@ async function settle(
   const field = pickField(round);
   dropPick(sessionId);
 
-  await interaction.update(updateResponse(startedView(pick, context.session, context.host)));
+  // 못 떼어도 결과는 말한다. 정답은 이미 나왔으니 여기서 멈추면 아무도 모르게 끝난다.
+  try {
+    await interaction.update(updateResponse(startedView(pick, context.session, context.host)));
+  } catch (error) {
+    logger.warn(`찍기대작전: 정답이 나온 판의 버튼을 떼지 못했습니다 (${sessionId})`, error);
+  }
 
   await context.end({
     description: [

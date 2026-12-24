@@ -10,7 +10,9 @@ import firstcome, {
 } from "../games/list/firstcome.js";
 import { liveGame } from "../games/runner.js";
 import { noticeView, refusedView, startedView } from "../games/views.js";
+import { logger } from "../logger.js";
 import { defineComponentHandler } from "../types.js";
+import { keptAttachments, shownMedia } from "../ui/attachments.js";
 import { lockMessage } from "../ui/lock.js";
 import { response, updateResponse } from "../ui/response.js";
 import { speak } from "../ui/tone.js";
@@ -77,8 +79,21 @@ export default defineComponentHandler({
       return;
     }
 
-    // 다 찼다 — 이 인터랙션으로 화면을 갈아 끼워 버튼을 뗀다.
-    await interaction.update(updateResponse(startedView(firstcome, context.session, context.host)));
+    // 다 찼다 — 이 인터랙션으로 화면을 갈아 끼워 버튼을 뗀다. 걸어 둔 그림은 이어 건다.
+    //
+    // 못 갈아 끼워도 판은 끝난다. 자리가 다 찬 판이라 여기서 멈추면 당첨자가 있는데도
+    // 아무 말이 없고, 아무도 누를 수 없는 채로 채널을 붙들고 있는다.
+    try {
+      await interaction.update({
+        ...updateResponse({
+          ...startedView(firstcome, context.session, context.host),
+          ...shownMedia(interaction.message),
+        }),
+        ...keptAttachments(interaction.message),
+      });
+    } catch (error) {
+      logger.warn(`선착순: 다 찬 판의 버튼을 떼지 못했습니다 (${sessionId})`, error);
+    }
     await context.join(interaction.user.id);
 
     const winners = winnersOf(race);

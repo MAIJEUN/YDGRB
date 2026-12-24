@@ -226,13 +226,13 @@ function makeClient() {
 }
 
 /** 커맨드가 하는 일 — 목표를 맡기고 판을 연다. */
-async function open(client, { mode, target, seconds = 60, title = null, channelId = CH }) {
+async function open(client, { mode, target, seconds = 60, title = null, channelId = CH, media = [] }) {
   const opened = await runner.openGame(firstcome, G, channelId, host, {
     title,
     name: race.raceName(mode, target),
     durationSeconds: seconds,
     // 화면을 만들기 전에 맡겨야 첫 화면에 버튼이 붙는다.
-    prepare: (sessionId) => race.keepRace(sessionId, mode, target),
+    prepare: (sessionId) => race.keepRace(sessionId, mode, target, media),
   });
   if (!opened.ok) return opened;
 
@@ -337,6 +337,43 @@ console.log("\n=== 8-1. 그림 ===");
 
   race.dropRace("img");
   race.dropRace("noimg");
+}
+
+{
+  // 실제로 있었던 일: 그림을 건 판은 자리가 다 차는 순간 멈췄다. 버튼을 떼는 수정에 첨부를
+  // 안 실어 디스코드가 거절했고, 그 바람에 당첨자 발표까지 못 갔다.
+  const { default: button } = await import(`${DIST}/components/firstcome.js`);
+  const photo = { name: "prize.png", url: "https://cdn.example/prize.png", size: 10, contentType: "image/png" };
+  const cdn = "https://cdn.discordapp.com/attachments/1/700/prize.png?ex=1";
+  const shown = { type: 17, components: [{ type: 12, items: [{ media: { url: cdn, attachment_id: "700" } }] }] };
+
+  /** 마지막 자리를 누른다. `update` 는 디스코드가 하는 일을 흉내 낸다. */
+  const fill = async (channelId, update) => {
+    const client = makeClient();
+    const { session } = await open(client, { mode: race.MODE.count, target: 1, channelId, media: [photo] });
+    await button.execute(
+      {
+        client,
+        user: { id: P(1), username: "누른 사람" },
+        isButton: () => true,
+        message: { id: session.messageId, attachments: new Map(), components: [{ toJSON: () => shown }] },
+        update,
+        reply: async () => {},
+      },
+      ["press", session.id],
+    );
+    return { client, gone: (await store.getSession(G, session.id)) === undefined };
+  };
+
+  let payload;
+  const done = await fill("888888888888888890", async (next) => { payload = next; });
+  const items = payload.components[0].toJSON().components.find((c) => c.type === 12)?.items ?? [];
+  assert("다 차도 그림이 남음", items.length === 1 && items[0].media.url === cdn, JSON.stringify(items));
+  assert("  └ 붙어 있던 첨부를 남김", JSON.stringify(payload.attachments) === '[{"id":"700"}]', JSON.stringify(payload.attachments));
+  assert("  └ 당첨자를 말함", done.gone && bodyOf(done.client.sent.at(-1).payload).includes(`<@${P(1)}>`));
+
+  const failed = await fill("888888888888888891", async () => { throw new Error("거절"); });
+  assert("화면을 못 갈아 끼워도 당첨자를 말함", failed.gone && bodyOf(failed.client.sent.at(-1).payload).includes(`<@${P(1)}>`));
 }
 
 // ── 9. 제목 ────────────────────────────────────────────────
