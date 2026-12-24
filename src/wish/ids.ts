@@ -92,6 +92,13 @@ export const MAX_SELECT_OPTIONS = 25;
  */
 export const MAX_HISTORY_LINES = 20;
 
+/**
+ * 그 줄들이 차지할 수 있는 글자 수. 메시지 한도(4000)에서 날짜 · 집계 · footer 몫을 뺐다.
+ *
+ * 사유는 한 줄에 200자까지 적힌다. 줄 수만 세면 긴 사유 스무 줄에서 한도를 넘는다.
+ */
+export const MAX_HISTORY_TEXT = 3400;
+
 /** 역사처럼 한 줄에 여러 항목이 늘어설 때 이름 대신 쓴다. */
 export const ITEM_EMOJI: Record<Item, string> = {
   ticket: "🎫",

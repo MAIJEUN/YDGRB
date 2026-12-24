@@ -11,7 +11,7 @@ import {
   formatLedgerEntry,
   historyDayStamp,
 } from "./format.js";
-import { ITEM_UNIT, MAX_HISTORY_LINES, PANEL, RANK_PAGE_SIZE, type PanelKind } from "./ids.js";
+import { ITEM_UNIT, MAX_HISTORY_LINES, MAX_HISTORY_TEXT, PANEL, RANK_PAGE_SIZE, type PanelKind } from "./ids.js";
 import { checkRows, historyRows, panelRows, panelSwitchButton, rankRows } from "./panels.js";
 import {
   getBalance,
@@ -155,10 +155,10 @@ export async function historyView(
   const summary = days.find((candidate) => candidate.date === date);
 
   // 넘치면 이른 것부터 자른다 — 하루를 위에서 아래로 읽으므로 끝이 남아야 한다.
-  const shown = entries.slice(-MAX_HISTORY_LINES);
-  const hidden = entries.length - shown.length;
+  const lines = entries.slice(-MAX_HISTORY_LINES).map((entry) => formatLedgerEntry(entry));
+  while (lines.length > 1 && lines.join("\n").length > MAX_HISTORY_TEXT) lines.shift();
+  const hidden = entries.length - lines.length;
 
-  const lines = shown.map((entry) => formatLedgerEntry(entry));
   if (hidden > 0) lines.unshift(speak(`_앞의 ${hidden}건은 접었습니다._`));
 
   return {

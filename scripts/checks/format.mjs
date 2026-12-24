@@ -36,6 +36,41 @@ const row = () =>
 
 const base = { status: "success", title: "제목", description: "내용", user };
 
+// ── 0. 글자 수 ─────────────────────────────────────────────
+//
+// 디스코드는 컨테이너 안의 글자를 모두 합쳐 4000자까지만 받는다. 넘으면 잘라 주는 것이
+// 아니라 요청째로 거절해서 화면이 아예 안 뜬다.
+console.log("\n=== 글자 수 ===");
+{
+  const textOf = (options) => {
+    const found = [];
+    const walk = (node) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (typeof node !== "object" || node === null) return;
+      if (node.type === 10) found.push(node.content);
+      Object.values(node).forEach(walk);
+    };
+    walk(buildContainer(options).toJSON());
+    return found;
+  };
+  const total = (options) => textOf(options).join("").length;
+
+  const names = Array.from({ length: 400 }, (_, index) => `<@${100000000000000000n + BigInt(index)}>`).join("\n");
+  const long = { ...base, fields: [{ name: "명단", value: names }], balance: "소원권: 0장 → 1장" };
+
+  assert("넘치면 4000자 안으로 줄임", total(long) <= 4000 && total(long) > 3800, String(total(long)));
+  assert("  └ 줄이는 것은 가장 긴 칸 — 변동은 남음", textOf(long)[0].endsWith("소원권: 0장 → 1장"), textOf(long)[0].slice(-60));
+  assert("  └ 멘션 가운데서 안 자름", textOf(long)[0].split("\n").every((line) => !line.startsWith("<@") || line.endsWith(">")));
+  assert("  └ 잘렸다고 표시", textOf(long)[0].includes("\n…"));
+
+  const oneLine = { ...base, description: "가".repeat(9000) };
+  assert("  └ 줄바꿈이 없어도", total(oneLine) <= 4000 && total(oneLine) > 3800, String(total(oneLine)));
+  const fenced = { ...base, description: `\`\`\`\n${"표\n".repeat(4000)}\`\`\`` };
+  assert("  └ 코드블록은 닫아 둠", total(fenced) <= 4000 && textOf(fenced)[0].split("```").length % 2 === 1);
+  assert("  └ 둘 다 길어도", total({ ...long, description: "나".repeat(9000) }) <= 4000);
+  assert("안 넘치면 그대로", textOf(base)[0] === "### 제목\n\n내용", textOf(base)[0]);
+}
+
 // ── 1. 색상 ────────────────────────────────────────────────
 console.log("\n=== 색상 ===");
 const EXPECTED = { success: 0x57f287, progress: 0xfee75c, failure: 0xed4245, info: 0x5865f2 };

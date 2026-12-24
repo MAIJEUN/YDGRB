@@ -224,8 +224,8 @@ const BLOCK_ORDER = ["images", "rows"] as const;
  *
  * 컨테이너에는 작은 아이콘 자리가 없어서 프로필 사진을 넣으면 본문만큼 커진다.
  */
-function footerText(user: User): string {
-  return `@${user.username}`;
+function footerLine(user: User): string {
+  return `-# @${user.username}`;
 }
 
 function divider(): SeparatorBuilder {
@@ -251,6 +251,53 @@ function errorLines(error: unknown): string {
     .join("\n");
 }
 
+/**
+ * 메시지 하나에 담기는 글자 수. 디스코드는 컨테이너 안의 글자를 **모두 합쳐** 센다.
+ *
+ * 넘으면 잘라 주지 않고 요청째로 거절한다 — 화면이 아예 안 뜬다.
+ */
+const MAX_MESSAGE_TEXT = 4000;
+
+/** 잘렸다는 표시. 앞 줄에 이어 붙지 않게 새 줄에 둔다. */
+const CUT_MARK = "\n…";
+
+/** 뒤를 잘라 `limit` 자 안에 넣는다. 되도록 줄이 끝나는 자리에서 자르고, 열린 코드블록은 닫는다. */
+function cutTail(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+
+  const FENCE = "\n```";
+  const room = Math.max(limit - CUT_MARK.length - FENCE.length, 0);
+  const head = text.slice(0, room);
+  const line = head.lastIndexOf("\n");
+
+  // 한 줄이 통째로 긴 글이면 줄 끝을 찾다가 거의 다 버리게 된다. 그때는 그 자리에서 자른다.
+  // 이모지 하나가 두 칸이라 가운데서 잘렸으면 반쪽을 버린다.
+  const kept = (line > room / 2 ? head.slice(0, line) : head).replace(/[\uD800-\uDBFF]$/u, "");
+  const open = kept.split("```").length % 2 === 0;
+
+  return `${kept}${open ? FENCE : ""}${CUT_MARK}`;
+}
+
+/**
+ * 여러 토막을 합쳐 `limit` 자 안에 넣는다. **가장 긴 토막부터** 자른다.
+ *
+ * 맨 뒤에서 자르면 긴 목록은 그대로인데 그 아래의 「무엇이 바뀌었나」 가 사라진다.
+ * 넘치게 한 것이 줄어야 한다.
+ */
+function fitParts(parts: readonly string[], limit: number): string {
+  const fitted = [...parts];
+  const over = (): number => fitted.join("\n\n").length - limit;
+
+  // 한 토막을 잘라도 모자라면 다음으로 긴 것을 자른다. 토막 수만큼이면 충분하다.
+  for (let turn = 0; turn < parts.length && over() > 0; turn += 1) {
+    const longest = fitted.reduce((best, part, index) => (part.length > (fitted[best]?.length ?? 0) ? index : best), 0);
+    const part = fitted[longest] ?? "";
+    fitted[longest] = cutTail(part, part.length - over());
+  }
+
+  return fitted.join("\n\n");
+}
+
 function headerContent(options: MessageOptions): string {
   const parts = [`### ${options.title}`];
 
@@ -270,7 +317,7 @@ function headerContent(options: MessageOptions): string {
     parts.push(options.balance);
   }
 
-  return parts.join("\n\n");
+  return fitParts(parts, MAX_MESSAGE_TEXT - footerLine(options.user).length);
 }
 
 export function buildContainer(options: MessageOptions): ContainerBuilder {
@@ -328,7 +375,7 @@ export function buildContainer(options: MessageOptions): ContainerBuilder {
 
   container.addSeparatorComponents(divider());
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`-# ${footerText(options.user)}`),
+    new TextDisplayBuilder().setContent(footerLine(options.user)),
   );
 
   return container;

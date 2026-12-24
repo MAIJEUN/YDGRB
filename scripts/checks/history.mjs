@@ -238,6 +238,17 @@ console.log("\n=== 6. 역사 화면 ===");
   assert(`  └ ${ids.MAX_HISTORY_LINES}줄 이하`, lines.length <= ids.MAX_HISTORY_LINES, String(lines.length));
   assert("  └ 잘렸으면 그렇게 말함", lines.length === (await today()).length || text.includes("접었"), text.slice(0, 200));
 
+  // 사유는 200자까지 적힌다. 줄 수만 세면 긴 사유가 몰린 날에 글자 수 한도를 넘는다.
+  const wordy = "777777777777777777";
+  for (let index = 0; index < 20; index += 1) {
+    await store.applyBalanceChange(G, wordy, { tickets: 1 }, { note: { source: "지급", reason: `${index}번째 ${"길".repeat(190)}` } });
+  }
+  const full = await bodyOf(views.historyView(G, wordy, dateKey(), user));
+  assert("사유가 길면 줄 수를 더 줄임", full.length < 4000, String(full.length));
+  assert("  └ 마지막 것이 남음", full.includes("19번째") && !full.includes(" 0번째"), full.slice(0, 200));
+  assert("  └ 몇 건을 접었는지 맞게 말함", full.includes(`앞의 ${20 - (full.match(/번째/gu) ?? []).length}건`), full.slice(0, 120));
+  assert("  └ 집계는 그대로", full.includes("**집계**"));
+
   // 변동이 없는 날을 골라도 터지지 않는다.
   const empty = await bodyOf(views.historyView(G, A, "1999-01-01", user));
   assert("없는 날짜도 안 터짐", empty.includes("오간 것이 없"), empty);
