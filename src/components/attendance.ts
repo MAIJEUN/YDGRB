@@ -20,6 +20,7 @@ import {
   todayView,
 } from "../attendance/views.js";
 import { logger } from "../logger.js";
+import { Repaint } from "../ui/repaint.js";
 import { channelMessage, messageEdit, messageLink, response } from "../ui/response.js";
 import { customId, defineComponentHandler, type ComponentInteraction } from "../types.js";
 import { formatBalanceChange } from "../wish/format.js";
@@ -241,13 +242,13 @@ async function submitAnswer(
     ),
   );
 
+  // 채널의 출헉 메시지에는 명단만 늘려 둔다. 모두가 보는 것이라 DM 보다 먼저다.
+  await refreshBoard(interaction, guildId);
+
   // 이번에 보호권을 썼으면 DM 으로도 남긴다 — 나만 보기 안내는 닫으면 사라진다.
   if (result.shield !== null && interaction.guild !== null) {
     await sendShieldNotices(interaction.client, interaction.guild.name, [result.shield]);
   }
-
-  // 채널의 출헉 메시지에는 명단만 늘려 둔다.
-  await refreshBoard(interaction, guildId);
 }
 
 /**
@@ -262,9 +263,18 @@ async function submitAnswer(
  * 그림은 여기서 만들므로 새로 받아 올 것도 없다.
  *
  * 못 고쳐도 조용히 넘긴다 — 출헉은 이미 기록됐고, 명단이 한 박자 늦는 것이 전부다.
- * 화면마다 저장된 명단을 통째로 다시 그리므로, 편집이 밀려도 마지막 것이 맞다.
+ *
+ * 출헉은 올라온 직후에 몰린다. 그림을 매번 다시 그려 올리므로 [한 번으로 모은다](../ui/repaint.ts) —
+ * 저장된 명단을 통째로 그리니 마지막 한 번에 모두 담긴다.
  */
 async function refreshBoard(interaction: ComponentInteraction, guildId: string): Promise<void> {
+  await boards.run(guildId, () => drawBoard(interaction, guildId));
+}
+
+/** 지금 고치는 중인 출헉 메시지. 서버마다 하나다. */
+const boards = new Repaint();
+
+async function drawBoard(interaction: ComponentInteraction, guildId: string): Promise<void> {
   const today = await getToday(guildId);
   if (today === null || today.messageId === null) return;
 

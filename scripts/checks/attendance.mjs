@@ -544,6 +544,37 @@ assert("  └ 소원권 저장소를 그대로 씀", componentSource.includes('f
 
 const { collectComponentHandlers } = await import(`${DIST}/loaders/components.js`);
 const handlers = await collectComponentHandlers();
+// 출헉은 올라온 직후에 몰린다. 한 사람마다 그림을 다시 올리면 편집 제한에 걸린다.
+{
+  const { Repaint } = await import(`${DIST}/ui/repaint.js`);
+  const boards = new Repaint();
+  let saved = 0;
+  let drawn = 0;
+  let times = 0;
+  const draw = async () => {
+    times += 1;
+    const now = saved;
+    await new Promise((done) => setTimeout(done, 5));
+    drawn = now;
+  };
+
+  await Promise.all(Array.from({ length: 30 }, () => { saved += 1; return boards.run("g", draw); }));
+  assert("몰려도 모아서 그림", times === 2, `${times}번`);
+  assert("  └ 마지막 것까지 담김", drawn === 30, String(drawn));
+  await boards.run("g", draw);
+  assert("  └ 끝난 뒤에는 다시 그림", times === 3);
+
+  const failed = await boards.run("g", async () => { throw new Error("막힘"); }).then(() => false, () => true);
+  await boards.run("g", draw);
+  assert("  └ 한 번 터져도 막히지 않음", failed && times === 4);
+}
+assert("명단은 모아서 그림", componentSource.includes("boards.run(guildId"));
+assert(
+  "  └ DM 보다 먼저",
+  componentSource.indexOf("await refreshBoard(") < componentSource.indexOf("await sendShieldNotices("),
+  "DM 이 늦으면 모두가 보는 명단까지 늦는다",
+);
+
 // 명단이 늘면 채널의 출헉 메시지를 다시 그린다.
 assert("출헉하면 명단을 다시 그림", componentSource.includes("await refreshBoard(interaction, guildId)"));
 assert(

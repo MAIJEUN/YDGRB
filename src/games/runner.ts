@@ -3,6 +3,7 @@ import type { Client, GuildTextBasedChannel, Message, User } from "discord.js";
 import { logger } from "../logger.js";
 import { announceAt } from "../ui/end-notice.js";
 import { lockMessage } from "../ui/lock.js";
+import { Repaint } from "../ui/repaint.js";
 import { channelMessage, messageEdit } from "../ui/response.js";
 import type { MessageOptions } from "../ui/response.js";
 import { RECRUIT_TIMEOUT_SECONDS } from "./ids.js";
@@ -348,40 +349,18 @@ export async function stopGame(
  *
  * 끝난 판은 건드리지 않는다. 그 자리에는 이미 결과가 붙어 있다.
  *
- * 여럿이 몰리면 **한 번으로 모은다.** 고치는 동안 들어온 것은 다 고친 뒤 한 번만 더
- * 그린다. 누를 때마다 따로 고치면 편집 제한에 걸려 줄이 밀리고, 숫자가 한참 늦게 따라온다.
+ * 여럿이 몰리면 [한 번으로 모은다](../ui/repaint.ts).
  */
 export async function refreshPanel(
   client: Client,
   { guildId, id }: Pick<GameSession, "guildId" | "id">,
   host: User,
 ): Promise<void> {
-  const running = painting.get(id);
-  if (running !== undefined) {
-    running.again = true;
-    await running.done;
-    return;
-  }
-
-  const job = { again: true, done: Promise.resolve() };
-  painting.set(id, job);
-
-  job.done = (async () => {
-    try {
-      while (job.again) {
-        job.again = false;
-        await paint(client, guildId, id, host);
-      }
-    } finally {
-      painting.delete(id);
-    }
-  })();
-
-  await job.done;
+  await panels.run(id, () => paint(client, guildId, id, host));
 }
 
-/** 지금 고치는 중인 판 화면. `again` 이면 다 고친 뒤 한 번 더 그린다. */
-const painting = new Map<string, { again: boolean; done: Promise<void> }>();
+/** 지금 고치는 중인 판 화면. 판 id 로 찾는다. */
+const panels = new Repaint();
 
 /**
  * 고치던 것이 끝나기를 기다린다. 단계를 옮긴 **뒤에** 부른다.
@@ -389,7 +368,7 @@ const painting = new Map<string, { again: boolean; done: Promise<void> }>();
  * 안 기다리면 늦게 도착한 옛 화면이 새 화면을 덮는다 — 끝난 판에 「종료」 가 되살아난다.
  */
 async function settlePanel(sessionId: string): Promise<void> {
-  await painting.get(sessionId)?.done;
+  await panels.settle(sessionId);
 }
 
 /** 부른 쪽이 들고 있던 것이 아니라 **지금 저장된 판**을 그린다. 그 사이에 바뀌었을 수 있다. */
