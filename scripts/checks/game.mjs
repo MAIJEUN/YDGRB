@@ -767,6 +767,23 @@ for (const [label, gameId, channelId, expected] of [
   assert("  └ 못 열었으면 기다리던 것도 놓아줌", (await waiting) === undefined);
 }
 {
+  // 판 메시지가 지워졌으면 새로 남기되, 그 다음부터는 새것을 고친다.
+  const client = makeClient();
+  const { session } = await open(client, "duo", { channelId: "888888888888888895" });
+  client.messages.clear();
+
+  const before = client.sent.length;
+  for (const id of [P2, P3]) {
+    const joined = await runner.join(G, session.id, id);
+    await runner.refreshPanel(client, joined.session, host);
+  }
+  assert("판 메시지가 지워지면 한 번만 새로 올림", client.sent.length === before + 1, String(client.sent.length - before));
+
+  const id = (await store.getSession(G, session.id))?.messageId;
+  assert("  └ 그 뒤로는 새것을 고침", JSON.stringify(client.messages.get(id)?.payload ?? {}).includes(`<@${P3}>`));
+  await runner.cancel(client, G, session.id, host);
+}
+{
   // 저장된 판은 도는 중인데 돌리는 것이 없는 상태 — 그래도 「종료」 로 풀려야 한다.
   const client = makeClient();
   const stuck = {

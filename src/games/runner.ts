@@ -652,8 +652,9 @@ async function lockPanel(client: Client, session: GameSession): Promise<void> {
 /**
  * 판을 띄운 메시지를 갈아 끼운다.
  *
- * 메시지가 지워졌거나 봇이 못 고치면 채널에 그냥 남긴다 — 판이 어떻게 됐는지는
- * 어떻게든 알려야 한다.
+ * 메시지가 지워졌거나 봇이 못 고치면 채널에 새로 남긴다 — 판이 어떻게 됐는지는
+ * 어떻게든 알려야 한다. 새로 남긴 것이 **그 판의 메시지가 된다.** 안 그러면 다음에 고칠
+ * 때도 없는 메시지를 찾다가 화면을 또 하나 올린다.
  */
 async function replaceMessage(
   client: Client,
@@ -675,7 +676,14 @@ async function replaceMessage(
     }
   }
 
-  await channel.send(channelMessage(view)).catch((error: unknown) => {
+  try {
+    const sent = await channel.send(channelMessage(view));
+
+    session.messageId = sent.id;
+    const running = live.get(session.id);
+    if (running !== undefined) running.context.session.messageId = sent.id;
+    if (session.phase !== "ended") await attachMessage(session.guildId, session.id, sent.id);
+  } catch (error) {
     logger.warn(`게임: 안내를 남기지 못했습니다 (${session.id})`, error);
-  });
+  }
 }
