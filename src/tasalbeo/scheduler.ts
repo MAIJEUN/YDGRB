@@ -1,5 +1,6 @@
 import type { Client } from "discord.js";
 
+import { isUnknownMember } from "../errors.js";
 import { logger } from "../logger.js";
 import { hasLeft, sendEndNotice } from "../ui/end-notice.js";
 import { startLoop, stopLoop } from "./runner.js";
@@ -129,7 +130,12 @@ async function finish(
   return true;
 }
 
-/** 역할을 빼고 별명을 되돌린다. 대상이 이미 나갔으면 할 수 있는 게 없다. */
+/**
+ * 역할을 빼고 별명을 되돌린다. 대상이 이미 나갔으면 할 수 있는 게 없다.
+ *
+ * 멤버를 먼저 받아 오지 않고 id 로 바로 한다. 받아 오기가 잠깐 막힌 것을 「나갔다」 로 읽으면
+ * 기록은 이미 지워졌는데 역할은 남아, 풀어 줄 길이 없어진다.
+ */
 async function cleanUp(
   client: Client,
   guildId: string,
@@ -138,22 +144,23 @@ async function cleanUp(
 ): Promise<void> {
   try {
     const guild = await client.guilds.fetch(guildId);
-    const member = await guild.members.fetch(userId).catch(() => null);
-    if (member === null) return;
-
     // 캐시를 보고 거르지 않는다. 반복이 방금 붙인 역할은 게이트웨이 이벤트가 오기 전까지
     // 캐시에 없어서, 거르면 역할이 영영 남는다. 없는 역할을 빼는 요청은 아무 일도 안 한다.
     const roleId = await getRoleId(guildId);
     if (roleId !== null) {
-      await member.roles.remove(roleId, "타살버 종료").catch((error: unknown) => {
-        logger.warn(`타살버: 역할을 빼지 못했습니다 (${userId})`, error);
-      });
+      await guild.members
+        .removeRole({ user: userId, role: roleId, reason: "타살버 종료" })
+        .catch((error: unknown) => {
+          if (!isUnknownMember(error)) logger.warn(`타살버: 역할을 빼지 못했습니다 (${userId})`, error);
+        });
     }
 
     // 별명은 걸기 전 값으로. null 이면 별명을 지워 사용자명으로 되돌린다.
-    await member.setNickname(previousNickname, "타살버 종료").catch((error: unknown) => {
-      logger.warn(`타살버: 별명을 되돌리지 못했습니다 (${userId})`, error);
-    });
+    await guild.members
+      .edit(userId, { nick: previousNickname, reason: "타살버 종료" })
+      .catch((error: unknown) => {
+        if (!isUnknownMember(error)) logger.warn(`타살버: 별명을 되돌리지 못했습니다 (${userId})`, error);
+      });
   } catch (error) {
     logger.error(`타살버 뒷정리 실패 (${key(guildId, userId)})`, error);
   }

@@ -144,8 +144,14 @@ assert(
 console.log("\n=== 7. 끝날 때 뒷정리 ===");
 const schedulerSource = read("src/tasalbeo/scheduler.ts");
 assert("반복을 멈춤", schedulerSource.includes("stopLoop(guildId, userId)"));
-assert("역할을 뺌", schedulerSource.includes('member.roles.remove(roleId, "타살버 종료")'));
-assert("별명을 되돌림", schedulerSource.includes('member.setNickname(previousNickname, "타살버 종료")'));
+assert("역할을 뺌", schedulerSource.includes('removeRole({ user: userId, role: roleId, reason: "타살버 종료" })'));
+assert("  └ 멤버를 못 받아 와도 뺌", !schedulerSource.includes("members.fetch("), "기록은 이미 지워졌다 — 여기서 그만두면 역할이 영영 남는다");
+assert(
+  "역할을 못 받아 온 것을 지워진 것으로 안 봄",
+  !read("src/tasalbeo/role.ts").includes("fetch(stored).catch"),
+  "막힐 때마다 같은 역할이 하나씩 늘어난다",
+);
+assert("별명을 되돌림", schedulerSource.includes('edit(userId, { nick: previousNickname, reason: "타살버 종료" })'));
 assert("  └ null 이면 별명을 지움 (사용자명으로)", schedulerSource.includes("previousNickname: string | null"));
 assert("알림은 공용 종료 안내로", schedulerSource.includes("sendEndNotice("));
 assert("  └ 효과 이름은 타살버", schedulerSource.includes('effect: "타살버"'));

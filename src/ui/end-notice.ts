@@ -1,5 +1,6 @@
 import type { Client, User } from "discord.js";
 
+import { isUnknownMember } from "../errors.js";
 import { logger } from "../logger.js";
 import { atWithCountdown } from "../time.js";
 import { reasonField } from "./reason.js";
@@ -177,14 +178,14 @@ export async function announceAt(
   }
 }
 
-/** 대상이 아직 서버에 있는지. 못 찾으면 떠난 것으로 본다. */
+/** 대상이 서버를 떠났는지. 디스코드가 「없는 사람」 이라고 답했을 때만 떠난 것으로 본다. */
 export async function hasLeft(client: Client, guildId: string, userId: string): Promise<boolean> {
   try {
     const guild = await client.guilds.fetch(guildId);
-    const member = await guild.members.fetch(userId).catch(() => null);
-    return member === null;
-  } catch {
-    // 서버 자체를 못 찾는 경우 — 떠났는지 알 길이 없으니 굳이 적지 않는다.
+    await guild.members.fetch(userId);
     return false;
+  } catch (error) {
+    // 서버를 못 찾거나 디스코드가 막힌 경우 — 떠났는지 알 길이 없으니 굳이 적지 않는다.
+    return isUnknownMember(error);
   }
 }

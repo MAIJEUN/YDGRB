@@ -27,7 +27,9 @@ async function findExisting(guild: Guild): Promise<Role | null> {
   const stored = await getRoleId(guild.id);
   if (stored === null) return null;
 
-  const role = await guild.roles.fetch(stored).catch(() => null);
+  // 없는 역할이면 null 이 온다. 디스코드가 막혀 못 받아 온 것은 던져서 그대로 실패시킨다 —
+  // 지워진 줄 알고 새로 만들면 같은 역할이 하나씩 늘고, 옛 역할을 단 사람은 풀리지 않는다.
+  const role = await guild.roles.fetch(stored);
   if (role === null) {
     // 누가 지웠다 — 기억을 비우고 새로 만든다.
     await setRoleId(guild.id, null);

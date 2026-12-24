@@ -5,6 +5,7 @@
 import { DIST, PROJECT, assert, finish, speak } from "./_harness.mjs";
 
 const { readFileSync } = await import("node:fs");
+const { createRequire } = await import("node:module");
 const read = (rel) => readFileSync(`${PROJECT}/${rel}`, "utf8");
 
 const { endNoticeView, hasLeft, sendEndNotice } = await import(`${DIST}/ui/end-notice.js`);
@@ -209,8 +210,16 @@ console.log("\n=== 7. 푼 사람이 봇이면 이름을 지움 ===");
 
 console.log("\n=== 8. 떠났는지 확인 ===");
 {
-  const gone = makeClient();
-  assert("멤버를 못 찾으면 떠난 것", (await hasLeft(gone, G, U)) === true);
+  const { DiscordAPIError } = createRequire(`${PROJECT}/package.json`)("discord.js");
+  const answers = (error) => ({
+    guilds: { fetch: async () => ({ members: { fetch: async () => { throw error; } } }) },
+  });
+  const unknown = new DiscordAPIError({ code: 10007, message: "Unknown Member" }, 10007, 404, "GET", "https://discord.com", {});
+  assert("디스코드가 없는 사람이라고 하면 떠난 것", (await hasLeft(answers(unknown), G, U)) === true);
+  // 잠깐 막힌 것을 떠난 것으로 읽으면 멀쩡히 있는 사람을 나갔다고 적는다.
+  const busy = new DiscordAPIError({ code: 0, message: "503" }, 0, 503, "GET", "https://discord.com", {});
+  assert("  └ 잠깐 막힌 것은 아님", (await hasLeft(answers(busy), G, U)) === false);
+  assert("  └ 연결이 끊긴 것도 아님", (await hasLeft(answers(new Error("ECONNRESET")), G, U)) === false);
 
   const here = {
     guilds: { fetch: async () => ({ members: { fetch: async () => ({ id: U }) } }) },
