@@ -192,6 +192,7 @@ export const answerGame: Pick<
       return;
     }
 
-    await finish(context, round, null);
+    // 맞힌 것을 적는 사이에 시간이 다 됐을 수 있다. 그래도 맞힌 사람은 맞힌 것이다.
+    await finish(context, round, round.winnerId);
   },
 };

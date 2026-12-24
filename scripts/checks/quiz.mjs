@@ -244,6 +244,20 @@ console.log("\n=== 4. 맞히면 이긴다 ===");
   assert("  └ 파랑 (알림)", client.sent.at(-1).payload.components[0].toJSON().accent_color === 0x5865f2);
 }
 
+{
+  // 맞힌 순간 시간이 다 돼도 맞힌 사람은 남아야 한다.
+  const client = makeClient();
+  await openQuiz(client, { question: "1+1?", answer: "2", channelId: "888888888888888886" });
+  const running = await store.activeInChannel(G, "888888888888888886");
+
+  await Promise.all([
+    say("2", P2, "888888888888888886"),
+    runner.stopGame(client, G, running.id, host, HOST),
+  ]);
+  const result = bodyOf(client.sent.at(-1).payload);
+  assert("맞힌 순간에 끝나도 맞힌 사람을 말함", result.includes(`<@${P2}>`) && result.includes("서울") === false, result);
+}
+
 console.log("\n=== 5. 먼저 맞힌 사람만 ===");
 {
   const client = makeClient();
