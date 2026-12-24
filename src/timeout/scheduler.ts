@@ -1,8 +1,8 @@
 import type { Client } from "discord.js";
 
 import { logger } from "../logger.js";
-import { hasLeft, sendEndNotice } from "../ui/end-notice.js";
-import { allStates, takeState } from "./store.js";
+import { hasLeft, sendEndNotice, type EndReason } from "../ui/end-notice.js";
+import { allStates, moveState, takeState } from "./store.js";
 
 /**
  * 타임아웃이 끝나면 채널에 한 번 알린다.
@@ -57,7 +57,7 @@ export function scheduleEnd(client: Client, guildId: string, userId: string, unt
   timers.set(id, {
     at: until,
     timer: setTimeout(() => {
-      void announce(client, guildId, userId, null);
+      void announce(client, guildId, userId, { kind: "expired" });
     }, Math.max(delay, 0)),
   });
 }
@@ -87,14 +87,25 @@ export async function announceRelease(
 ): Promise<void> {
   cancelEnd(guildId, userId);
   // 못 찾았으면 null 그대로 둔다 — 봇 이름을 대신 적어도 알려 주는 게 없다.
-  await announce(client, guildId, userId, releasedBy);
+  // 누가 풀었는지 몰라도 **풀린 것**이다. 기간이 다 된 것으로 알리면 거짓이 된다.
+  await announce(client, guildId, userId, { kind: "released", byId: releasedBy });
+}
+
+/**
+ * 디스코드 화면에서 기간을 늘리거나 줄였을 때. 예약을 새 시각으로 옮긴다.
+ *
+ * 안 옮기면 아직 걸려 있는데 「기간 만료」 가 나가고, 정작 풀릴 때는 아무 말이 없다.
+ * 우리가 걸어 둔 것이 아니면 아무것도 하지 않는다 (`announceRelease` 와 같은 이유).
+ */
+export async function followChange(client: Client, guildId: string, userId: string, until: number): Promise<void> {
+  if (await moveState(guildId, userId, until)) scheduleEnd(client, guildId, userId, until);
 }
 
 async function announce(
   client: Client,
   guildId: string,
   userId: string,
-  releasedBy: string | null,
+  reason: EndReason,
 ): Promise<void> {
   timers.delete(key(guildId, userId));
 
@@ -103,7 +114,7 @@ async function announce(
   if (state === undefined) return;
 
   logger.info(
-    releasedBy === null
+    reason.kind === "expired"
       ? `타임아웃 기간 만료 (${key(guildId, userId)})`
       : `타임아웃 해제됨 (${key(guildId, userId)})`,
   );
@@ -120,7 +131,7 @@ async function announce(
       target: `<@${userId}>`,
       until: new Date(state.until),
       note: state.reason ?? null,
-      reason: releasedBy === null ? { kind: "expired" } : { kind: "released", byId: releasedBy },
+      reason,
       targetLeft: await hasLeft(client, guildId, userId),
       user: actor,
     },
@@ -134,7 +145,7 @@ export async function restoreTimeoutSchedules(client: Client): Promise<number> {
   for (const { guildId, state } of states) {
     if (state.until <= Date.now()) {
       // 봇이 꺼져 있는 동안 끝난 것 — 알림에 실제 시각이 들어가므로 늦게 떠도 말이 된다.
-      void announce(client, guildId, state.userId, null);
+      void announce(client, guildId, state.userId, { kind: "expired" });
     } else {
       scheduleEnd(client, guildId, state.userId, state.until);
     }

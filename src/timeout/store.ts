@@ -44,6 +44,28 @@ export async function setState(guildId: string, state: TimeoutState): Promise<vo
 }
 
 /**
+ * 풀리는 시각만 옮긴다. 옮겼으면 true.
+ *
+ * 저장된 것이 없으면(봇이 건 것이 아니면) 아무것도 하지 않는다. 몇 초 차이는 같은 것으로
+ * 본다 — `/타임아웃` 이 적은 시각과 디스코드가 알려 주는 시각은 요청이 오간 만큼 어긋난다.
+ */
+export async function moveState(guildId: string, userId: string, until: number): Promise<boolean> {
+  const current = await getState(guildId, userId);
+  if (current === undefined || Math.abs(current.until - until) < SAME_MS) return false;
+
+  return file.update((data) => {
+    const state = data.guilds[guildId]?.[userId];
+    if (state === undefined) return false;
+
+    state.until = until;
+    return true;
+  });
+}
+
+/** 이보다 덜 차이 나면 같은 시각으로 본다. */
+const SAME_MS = 5_000;
+
+/**
  * 읽으면서 동시에 지운다.
  *
  * 알림이 두 번 나가지 않게 하는 장치다 — 예약된 타이머와 `guildMemberUpdate` 가

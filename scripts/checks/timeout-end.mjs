@@ -251,4 +251,51 @@ assert(
   "명령으로 푼 것을 봇이 푼 것으로 찍지 않기 위해",
 );
 
+console.log("\n=== 10. 디스코드 화면에서 손댔을 때 ===");
+{
+  const { mkdirSync, mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const sandbox = mkdtempSync(path.join(tmpdir(), "timeout-check-"));
+  mkdirSync(path.join(sandbox, "data"));
+  process.chdir(sandbox);
+
+  const { setState, getState } = await import(`${DIST}/timeout/store.js`);
+  const scheduler = await import(`${DIST}/timeout/scheduler.js`);
+  const { default: memberUpdate } = await import(`${DIST}/events/guild-member-update.js`);
+
+  const HOUR = 60 * 60 * 1000;
+  const client = { ...makeClient(), users: { fetch: async () => user } };
+  const start = Date.now() + HOUR;
+  const save = (until) =>
+    setState(G, { userId: U, until, appliedBy: BY, appliedAt: Date.now(), channelId: CH, messageId: MSG, reason: null });
+  // 감사 로그를 볼 권한이 없는 봇 — 누가 풀었는지 알 길이 없다.
+  const guild = { id: G, members: { me: null } };
+  const change = (before, after) =>
+    memberUpdate.execute(
+      { communicationDisabledUntilTimestamp: before },
+      { communicationDisabledUntilTimestamp: after, id: U, guild, client },
+    );
+
+  await save(start);
+  scheduler.scheduleEnd(client, G, U, start);
+  await change(start, start + HOUR);
+  assert("기간을 늘리면 예약도 따라감", scheduler.reservations()[0]?.at === start + HOUR, JSON.stringify(scheduler.reservations()));
+  assert("  └ 저장된 시각도", (await getState(G, U))?.until === start + HOUR);
+  assert("  └ 알리지는 않음", client.sent.length === 0);
+
+  await change(start + HOUR, start + HOUR + 800);
+  assert("  └ 몇 초 차이는 그대로 둠", (await getState(G, U))?.until === start + HOUR);
+
+  await change(start + HOUR, null);
+  const body = JSON.stringify(client.sent[0]?.payload.components[0].toJSON());
+  assert("누가 풀었는지 몰라도 해제로 알림", body?.includes("타임아웃 — 해제") && !body.includes("기간 만료"), body);
+  assert("  └ 예약도 지움", scheduler.reservations().length === 0);
+
+  await change(null, start);
+  assert("봇이 안 건 것은 예약하지 않음", scheduler.reservations().length === 0 && client.sent.length === 1);
+
+  process.chdir(PROJECT);
+}
+
 finish();

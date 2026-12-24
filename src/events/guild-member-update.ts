@@ -2,11 +2,11 @@ import { AuditLogEvent, Events, PermissionFlagsBits } from "discord.js";
 import type { Guild } from "discord.js";
 
 import { logger } from "../logger.js";
-import { announceRelease } from "../timeout/scheduler.js";
+import { announceRelease, followChange } from "../timeout/scheduler.js";
 import { defineEvent } from "../types.js";
 
 /**
- * 타임아웃이 **중간에 풀리는** 것을 잡는다.
+ * 타임아웃이 **중간에 풀리거나 기간이 바뀌는** 것을 잡는다.
  *
  * 기간이 다 되어 저절로 풀릴 때는 디스코드가 아무 이벤트도 보내지 않는다 (그건 스케줄러가 맡는다).
  * 여기로 오는 건 사람이 직접 푼 경우 — `/타임아웃` 으로 풀었든, 디스코드 화면에서 풀었든.
@@ -47,8 +47,13 @@ export default defineEvent({
     const wasActive = before !== null && before > now;
     const isActive = after !== null && after > now;
 
-    // 새로 걸리거나 기간이 바뀐 건 명령 쪽에서 이미 알렸다. 풀린 것만 다룬다.
-    if (!wasActive || isActive) return;
+    // 새로 걸리거나 기간이 바뀐 것은 따로 알리지 않는다. 다만 디스코드 화면에서 기간을
+    // 바꿨으면 끝날 때 알릴 예약도 따라 옮긴다.
+    if (isActive) {
+      await followChange(newMember.client, newMember.guild.id, newMember.id, after);
+      return;
+    }
+    if (!wasActive) return;
 
     const releasedBy = await whoReleased(newMember.guild, newMember.id);
 
