@@ -175,8 +175,13 @@ console.log("\n=== 5-1. 보호권 ===");
     };
     writeFileSync(raw, JSON.stringify(data));
   };
-  const post = (s) =>
+  const claim = (s) =>
     s.setToday(S, { date: d0, text: "글", by: A, channelId: "c", messageId: "m", attenders: [] });
+  /** 자리를 잡고 이번에 쓴 보호권을 돌려준다. 이미 올라와 있으면 쓰인 것도 없다. */
+  const post = async (s) => {
+    const claimed = await claim(s);
+    return claimed.ok ? claimed.shields : [];
+  };
   const recordOf = () => JSON.parse(readFileSync(raw, "utf8")).guilds[S].records[A];
 
   // 어제 올라왔는데 안 했다 — 오늘 출헉이 올라오는 순간 보호권을 쓴다.
@@ -239,6 +244,20 @@ console.log("\n=== 5-1. 보호권 ===");
   await s.clearToday(S);
   const back = JSON.parse(readFileSync(raw, "utf8")).guilds[S];
   assert("못 올리면 그날을 뺌", !back.posted.includes(d0), JSON.stringify(back.posted));
+
+  // 관리자 둘이 동시에 올려도 하나만 잡는다. 둘 다 통과하면 먼저 올라간 메시지에서는 출헉이 안 된다.
+  const both = await Promise.all([claim(s), claim(s)]);
+  assert("동시에 올리면 하나만 됨", both.map((r) => r.ok).join() === "true,false", JSON.stringify(both));
+  assert("  └ 진 쪽은 먼저 올라온 것을 받음", both[1].today?.date === d0);
+
+  // 못 올렸으면 바로 앞의 출헉을 돌려놓는다. 그래야 다시 올렸을 때 그 메시지에 링크가 달린다.
+  await s.clearToday(S);
+  await s.setToday(S, { date: d1, text: "어제", by: A, channelId: "c", messageId: "어제것", attenders: [] });
+  const failed = await claim(s);
+  assert("바로 앞의 출헉을 알려 줌", failed.previous?.messageId === "어제것", JSON.stringify(failed.previous));
+  await s.clearToday(S, failed.previous);
+  const retried = await claim(s);
+  assert("  └ 못 올렸다 다시 올려도 이어짐", retried.ok && retried.previous?.messageId === "어제것", JSON.stringify(retried));
 }
 
 console.log("\n=== 6. 제출많 ===");
@@ -486,11 +505,11 @@ const componentSource = read("src/components/attendance.ts");
 assert("하루에 한 번", commandSource.includes("const already = await getToday(interaction.guildId)"));
 // 링크를 만드는 곳은 한 군데다 — 게임의 「바로 가기」도 같은 함수를 지난다.
 assert("  └ 「오늘의 출헉」 자체가 링크", commandSource.includes("`[오늘의 출헉](${link})`"), commandSource);
-assert("  └ 링크는 공용 helper 로", commandSource.includes("messageLink(interaction.guildId"));
+assert("  └ 링크는 공용 helper 로", commandSource.includes("messageLink(guildId"));
 assert("  └ 링크를 못 만들면 글자만", commandSource.includes('link === null ? "오늘의 출헉"'));
 assert("  └ 「보러 가기」 를 따로 붙이지 않음", !commandSource.includes("보러 가기"));
 assert("  └ 그림 그리기 전에 자리를 잡음", commandSource.indexOf("setToday(") < commandSource.indexOf("renderText("));
-assert("  └ 실패하면 자리를 비움", commandSource.includes("clearToday(interaction.guildId)"));
+assert("  └ 실패하면 자리를 비움", commandSource.includes("clearToday(interaction.guildId, claimed.previous)"));
 assert("이미지를 첨부로 올림", commandSource.includes("new AttachmentBuilder(renderText(text)"));
 
 assert(
@@ -498,7 +517,7 @@ assert(
   commandSource.includes("addStringOption(") && !commandSource.includes("showModal("),
   commandSource.slice(0, 200),
 );
-assert("  └ 이미 있으면 덤 자리를 잡아 둠", commandSource.includes("await addExtra(interaction.guildId, text)"));
+assert("  └ 이미 있으면 덤 자리를 잡아 둠", commandSource.includes("await addExtra(guildId, text)"));
 
 assert("버튼 → 모달", componentSource.includes("interaction.showModal(answerModal(extraId))"));
 assert("  └ 모달에 정답을 싣지 않음", !componentSource.includes("setValue("), "모달 내용은 클라이언트가 다 본다");
@@ -515,7 +534,7 @@ assert("덤 올리기도 관리자만", componentSource.includes("PermissionFlag
 assert("  └ 정답은 customId 가 아니라 저장소에서", componentSource.includes("await getExtra(guildId, extraId)"));
 assert("보상 조각을 한 번에 지급", componentSource.includes("{ fragments }") && componentSource.includes("fragmentsOf(rewards)"));
 assert("보호권을 쓰면 DM", componentSource.includes("sendShieldNotices(") && commandSource.includes("sendShieldNotices("));
-assert("  └ 출헉을 올릴 때 쓴 것도", commandSource.includes("const shields = await setToday("));
+assert("  └ 출헉을 올릴 때 쓴 것도", commandSource.includes("claimed.shields)"));
 assert(
   "  └ 역사에 왜 늘었는지 남김",
   componentSource.includes('note: { source: "출헉 보상"'),
@@ -570,7 +589,12 @@ console.log("\n=== 지난 출헉에 다음 출헉 링크 ===");
   const [made] = withNextLink([bare], NEXT);
   assert("버튼 줄이 없으면 새 줄로", made.components.at(-1)?.type === 1 && made.components.at(-1).components[0].url === NEXT, JSON.stringify(made));
 
-  assert("올리기 전에 지난 출헉을 읽어 둠", commandSource.indexOf("await getLatest(") < commandSource.indexOf("await setToday("));
+  assert("지난 출헉은 자리를 잡으며 함께 받음", commandSource.includes("linkToNext(interaction.client, claimed.previous"));
+  assert(
+    "올린 뒤에는 자리를 비우지 않음",
+    commandSource.lastIndexOf("clearToday(") < commandSource.indexOf("await attachMessage("),
+    "올라간 출헉의 버튼이 「아직 안 올라왔어요」 라고 하게 된다",
+  );
   assert("  └ 새 메시지가 올라간 뒤에 링크를 닮", commandSource.indexOf("linkToNext(") > commandSource.indexOf("await attachMessage("));
   assert("  └ 기다리지 않음 (새 출헉이 먼저)", commandSource.includes("void linkToNext("));
   const nextSource = read("src/attendance/next.ts");

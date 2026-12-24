@@ -237,42 +237,57 @@ export async function getToday(guildId: string): Promise<TodayCheck | null> {
   return today !== null && today.date === dateKey() ? today : null;
 }
 
-/**
- * 마지막으로 올라온 출헉 — **날짜를 가리지 않는다.** 새 출헉을 올리기 전에 읽어 두면
- * 그것이 「지난 출헉」 이다. 지난 메시지에 다음 출헉 링크를 다는 데 쓴다.
- */
-export async function getLatest(guildId: string): Promise<TodayCheck | null> {
-  return (await file.read()).guilds[guildId]?.today ?? null;
-}
+export type ClaimResult =
+  /** 그새 다른 관리자가 먼저 올렸다. */
+  | { readonly ok: false; readonly today: TodayCheck }
+  | {
+      readonly ok: true;
+      /**
+       * 바로 앞의 출헉 — **날짜를 가리지 않는다.** 그 메시지에 「다음 출헉으로」 링크를 달고,
+       * 못 올렸을 때 제자리로 돌려놓는 데 쓴다. 처음이면 null.
+       */
+      readonly previous: TodayCheck | null;
+      /** 이번에 쓴 보호권. 부르는 쪽이 DM 으로 알린다. */
+      readonly shields: ShieldUse[];
+    };
 
 /**
- * 오늘의 출헉을 올린다. **그날 처음 올리는 것이면** 지난번 출헉을 놓친 사람의 보호권을 쓴다.
+ * 오늘의 출헉 자리를 잡는다. **그날 처음 올리는 것이면** 지난번 출헉을 놓친 사람의 보호권을 쓴다.
  *
- * 쓴 보호권을 돌려준다 — 부르는 쪽이 DM 으로 알린다.
+ * 이미 올라왔는지 보는 것과 잡는 것이 **한 번의 `update` 안**이다. 미리 보고 나서 잡으면
+ * 관리자 둘이 동시에 올렸을 때 둘 다 통과한다. 그러면 나중 것이 앞의 것을 덮어, 먼저 올라간
+ * 메시지에서는 아무도 출헉할 수 없다.
  */
-export async function setToday(guildId: string, today: TodayCheck): Promise<ShieldUse[]> {
+export async function setToday(guildId: string, today: TodayCheck): Promise<ClaimResult> {
   return file.update((data) => {
     const guild = guildOf(data, guildId);
+    const previous = guild.today;
+    if (previous !== null && previous.date === today.date) return { ok: false, today: { ...previous } } as const;
+
     guild.today = today;
-
-    if (guild.posted.includes(today.date)) return [];
-
-    // 지난 날을 뒤늦게 적는 것은 날을 적기만 한다 — 그날을 기준으로 놓친 사람을 따지면 앞뒤가 꼬인다.
-    const latest = guild.posted.at(-1);
-    guild.posted.push(today.date);
-    guild.posted.sort();
-    if (guild.posted.length > MAX_POSTED_DAYS) guild.posted.splice(0, guild.posted.length - MAX_POSTED_DAYS);
-    guild.trackedSince ??= today.date;
-
-    if (latest !== undefined && latest > today.date) return [];
-
-    const uses: ShieldUse[] = [];
-    for (const record of Object.values(guild.records)) {
-      const use = cover(guild, normalize(record), today.date);
-      if (use !== null) uses.push(use);
-    }
-    return uses;
+    return { ok: true, previous, shields: markPosted(guild, today.date) } as const;
   });
+}
+
+/** 출헉이 올라온 날로 적고, 그 전 출헉을 놓친 사람의 보호권을 쓴다. */
+function markPosted(guild: GuildAttendance, date: string): ShieldUse[] {
+  if (guild.posted.includes(date)) return [];
+
+  // 지난 날을 뒤늦게 적는 것은 날을 적기만 한다 — 그날을 기준으로 놓친 사람을 따지면 앞뒤가 꼬인다.
+  const latest = guild.posted.at(-1);
+  guild.posted.push(date);
+  guild.posted.sort();
+  if (guild.posted.length > MAX_POSTED_DAYS) guild.posted.splice(0, guild.posted.length - MAX_POSTED_DAYS);
+  guild.trackedSince ??= date;
+
+  if (latest !== undefined && latest > date) return [];
+
+  const uses: ShieldUse[] = [];
+  for (const record of Object.values(guild.records)) {
+    const use = cover(guild, normalize(record), date);
+    if (use !== null) uses.push(use);
+  }
+  return uses;
 }
 
 /** 메시지를 보낸 뒤 id 를 붙여 둔다. */
@@ -286,15 +301,18 @@ export async function attachMessage(guildId: string, messageId: string): Promise
 /**
  * 출헉을 올리지 못했을 때 되돌린다. 그날도 「올라온 날」 에서 뺀다 — 아무도 할 수 없었다.
  *
+ * `previous` 는 자리를 잡을 때 받은 바로 앞의 출헉이다. 비워 두기만 하면 다시 올렸을 때
+ * 「지난 출헉」 이 없어져, 그 메시지에 다음 출헉 링크가 영영 안 달린다.
+ *
  * 그새 쓴 보호권은 돌려주지 않는다. 그것은 **지난** 출헉을 놓친 값이라 오늘 올리는 데
  * 실패했다고 거짓이 되지 않는다.
  */
-export async function clearToday(guildId: string): Promise<void> {
+export async function clearToday(guildId: string, previous: TodayCheck | null = null): Promise<void> {
   await file.update((data) => {
     const guild = guildOf(data, guildId);
     const date = guild.today?.date;
 
-    guild.today = null;
+    guild.today = previous;
     if (date === undefined) return;
 
     guild.posted = guild.posted.filter((day) => day !== date);

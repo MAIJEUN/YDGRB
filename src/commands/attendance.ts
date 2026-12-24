@@ -4,6 +4,7 @@ import {
   PermissionFlagsBits,
   SlashCommandBuilder,
 } from "discord.js";
+import type { Message, User } from "discord.js";
 
 import { MAX_TEXT_LENGTH } from "../attendance/ids.js";
 import { renderText } from "../attendance/image.js";
@@ -14,14 +15,14 @@ import {
   attachMessage,
   clearToday,
   dateKey,
-  getLatest,
   getToday,
   setToday,
   topAttender,
+  type TodayCheck,
 } from "../attendance/store.js";
 import { IMAGE_NAME, alreadyView, todayView } from "../attendance/views.js";
 import { logger } from "../logger.js";
-import { channelMessage, editResponse, messageLink, response } from "../ui/response.js";
+import { channelMessage, editResponse, messageLink, response, type MessageOptions } from "../ui/response.js";
 import { defineCommand } from "../types.js";
 import { speak } from "../ui/tone.js";
 
@@ -92,26 +93,15 @@ export default defineCommand({
     // 하루에 한 번. 그래도 올리고 싶으면 버튼으로 — 대신 출헉으로 세지 않는다.
     const already = await getToday(interaction.guildId);
     if (already !== null) {
-      // 「오늘의 출헉」 자체를 링크로 건다. 링크를 못 만들면 글자만 남는다.
-      const link = messageLink(interaction.guildId, already.channelId, already.messageId);
-      const label = link === null ? "오늘의 출헉" : `[오늘의 출헉](${link})`;
-
-      // 방금 적은 글자를 덤 자리에 담아 둔다 — 버튼을 누르면 그대로 올라간다.
-      // customId 에 글자를 실을 수는 없다. 그게 곧 정답이다.
-      const extra = await addExtra(interaction.guildId, text);
-
-      await interaction.reply(response(alreadyView(label, extra.id, interaction.user)));
+      await interaction.reply(response(await alreadyPosted(interaction.guildId, already, text, interaction.user)));
       return;
     }
 
     await interaction.deferReply({ flags: ["Ephemeral"] });
 
-    // 덮어쓰기 전에 지난 출헉을 읽어 둔다 — 새것이 올라가면 거기에 「다음 출헉으로」 링크를 단다.
-    const previous = await getLatest(interaction.guildId);
-
     // 먼저 자리를 잡아 둔다 — 그림을 그리는 사이에 다른 관리자가 또 올리지 못하게.
     // 오늘 처음 올리는 것이라 지난 출헉을 놓친 사람의 보호권도 여기서 쓰인다.
-    const shields = await setToday(interaction.guildId, {
+    const claimed = await setToday(interaction.guildId, {
       date: dateKey(),
       text,
       by: interaction.user.id,
@@ -120,32 +110,27 @@ export default defineCommand({
       attenders: [],
     });
 
+    // 위에서 본 뒤로 다른 관리자가 먼저 올렸다.
+    if (!claimed.ok) {
+      await interaction.editReply(
+        editResponse(await alreadyPosted(interaction.guildId, claimed.today, text, interaction.user)),
+      );
+      return;
+    }
+
+    let message: Message;
     try {
       const image = new AttachmentBuilder(renderText(text), { name: IMAGE_NAME });
 
-      const message = await channel.send({
+      message = await channel.send({
         ...channelMessage(
           todayView({ top: await topAttender(interaction.guildId), attenders: [] }, interaction.user),
         ),
         files: [image],
       });
-
-      await attachMessage(interaction.guildId, message.id);
-
-      // 3일 전 → 2일 전 → 어제 → 오늘 처럼 이어지게, 바로 앞의 것 하나에만 단다. 기다리지 않는다.
-      if (previous !== null) void linkToNext(interaction.client, previous, message.url);
-
-      await interaction.editReply(
-        editResponse({
-          status: "success",
-          title: speak("출헉을 올렸습니다"),
-          description: speak(`<#${channel.id}> 에 올렸어요.`),
-          user: interaction.user,
-        }),
-      );
     } catch (error) {
       // 못 올렸으면 자리도 비워 둔다. 안 그러면 오늘 하루 출헉을 못 하게 된다.
-      await clearToday(interaction.guildId);
+      await clearToday(interaction.guildId, claimed.previous);
       logger.error("출헉 올리기 실패", error);
 
       await interaction.editReply(
@@ -157,10 +142,45 @@ export default defineCommand({
           user: interaction.user,
         }),
       );
+      return;
+    } finally {
+      // 보호권을 쓴 사람에게 알린다 — 출헉을 못 올렸어도 쓰인 것은 쓰인 것이다.
+      // 여럿이면 오래 걸리니 기다리지 않는다.
+      void sendShieldNotices(interaction.client, interaction.guild.name, claimed.shields);
     }
 
-    // 보호권을 쓴 사람에게 알린다 — 출헉을 못 올렸어도 쓰인 것은 쓰인 것이다.
-    // 여럿이면 오래 걸리니 기다리지 않는다.
-    void sendShieldNotices(interaction.client, interaction.guild.name, shields);
+    // 여기부터는 **이미 채널에 올라가 있다.** 무엇이 실패해도 자리를 비우지 않는다 — 비우면
+    // 올라간 출헉의 버튼이 「아직 안 올라왔어요」 라고 하고, 다시 올리면 출헉이 둘이 된다.
+    await attachMessage(interaction.guildId, message.id);
+
+    // 3일 전 → 2일 전 → 어제 → 오늘 처럼 이어지게, 바로 앞의 것 하나에만 단다. 기다리지 않는다.
+    if (claimed.previous !== null) void linkToNext(interaction.client, claimed.previous, message.url);
+
+    await interaction.editReply(
+      editResponse({
+        status: "success",
+        title: speak("출헉을 올렸습니다"),
+        description: speak(`<#${channel.id}> 에 올렸어요.`),
+        user: interaction.user,
+      }),
+    );
   },
 });
+
+/** 오늘은 이미 올라와 있다 — 그 출헉으로 가는 링크와, 그래도 올리는 버튼. */
+async function alreadyPosted(
+  guildId: string,
+  already: TodayCheck,
+  text: string,
+  user: User,
+): Promise<MessageOptions> {
+  // 「오늘의 출헉」 자체를 링크로 건다. 링크를 못 만들면 글자만 남는다.
+  const link = messageLink(guildId, already.channelId, already.messageId);
+  const label = link === null ? "오늘의 출헉" : `[오늘의 출헉](${link})`;
+
+  // 방금 적은 글자를 덤 자리에 담아 둔다 — 버튼을 누르면 그대로 올라간다.
+  // customId 에 글자를 실을 수는 없다. 그게 곧 정답이다.
+  const extra = await addExtra(guildId, text);
+
+  return alreadyView(label, extra.id, user);
+}
