@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Guild, GuildMember } from "discord.js";
 
-import { describeError } from "../errors.js";
+import { describeError, isUnknownMember } from "../errors.js";
 import { logger } from "../logger.js";
 import { speak } from "../ui/tone.js";
 
@@ -141,7 +141,11 @@ async function collectTargets(
   for (const id of targetIds) {
     try {
       members.push(await guild.members.fetch(id));
-    } catch {
+    } catch (error) {
+      // 디스코드가 막힌 것을 「없는 사람」 으로 세면 안 된다. 기간이 다 돼 바사삭하는 중이면
+      // 다 끝난 줄 알고 예약을 지워, 그 사람의 별명이 영영 안 돌아온다.
+      if (!isUnknownMember(error)) throw error;
+
       // 서버를 나갔거나 없는 사람. 전체를 실패시키지 말고 그 사람만 실패로 센다.
       missing.push(id);
     }

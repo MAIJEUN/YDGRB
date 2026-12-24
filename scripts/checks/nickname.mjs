@@ -136,4 +136,26 @@ const booked = () => scheduler.reservations().map((item) => item.targetId ?? "�
   assert("  └ 되면 전부 정리", booked() === "" && (await store.statesOf(G)).length === 0, booked());
 }
 
+// ── 3. 기간이 다 됐는데 디스코드가 막혔을 때 ───────────────
+console.log("\n=== 3. 자동 바사삭이 실패하면 ===");
+{
+  const book = (guilds) => {
+    scheduler.scheduleExpiry({ ...client, guilds }, G, U, Date.now());
+    return wait(30);
+  };
+  await store.setState(G, { nickname: "뚜따", appliedBy: ADMIN, appliedAt: 0, expiresAt: Date.now(), channelId: null, messageId: null, targetId: U });
+
+  const down = makeInteraction(new Error("ECONNRESET")).guild;
+  await book({ fetch: async () => down, cache: new Map([[G, down]]) });
+  assert("막혔으면 나중에 다시", scheduler.reservations()[0]?.at > Date.now() + 60_000, JSON.stringify(scheduler.reservations()));
+  assert("  └ 기록도 남아 있음", (await store.getState(G, U)) !== undefined);
+
+  await book({ fetch: async () => { throw new Error("Unknown Guild"); }, cache: new Map() });
+  assert("  └ 서버에서 나갔으면 그만둠", scheduler.reservations().length === 0);
+
+  const left = makeInteraction([]).guild;
+  await book({ fetch: async () => left, cache: new Map([[G, left]]) });
+  assert("  └ 그 사람이 나갔으면 끝냄", scheduler.reservations().length === 0 && (await store.getState(G, U)) === undefined);
+}
+
 finish();

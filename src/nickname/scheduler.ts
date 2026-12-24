@@ -19,6 +19,13 @@ import { tally } from "./views.js";
 /** setTimeout 이 한 번에 감당하는 최대 지연 (약 24.8일). 더 길면 잘라서 다시 예약한다. */
 const MAX_DELAY_MS = 2 ** 31 - 1;
 
+/**
+ * 자동 바사삭이 실패했을 때 다시 해 볼 때까지. 디스코드가 막힌 것은 보통 이 안에 풀린다.
+ *
+ * 그만두면 봇을 껐다 켤 때까지 별명이 안 돌아온다.
+ */
+const RETRY_MS = 10 * 60 * 1000;
+
 /** 타이머와 **언제 터지는지**를 같이 들고 있는다 — `!y 예약` 이 그 시각을 보여 준다. */
 interface Reservation {
   readonly timer: NodeJS.Timeout;
@@ -158,12 +165,17 @@ async function expire(client: Client, guildId: string, targetId: string | null):
   } catch (error) {
     const wait = memberFetchRetryDelay(error);
 
+    // 상태를 지우지 않았으니 다시 예약해서 나중에 처리한다.
     if (wait === undefined) {
       logger.error(`자동 바사삭 실패 (${key(guildId, targetId)})`, error);
+
+      // 봇이 서버에서 나갔다. 몇 번을 다시 해도 같다.
+      if (!client.guilds.cache.has(guildId)) return;
+
+      scheduleExpiry(client, guildId, targetId, Date.now() + RETRY_MS);
       return;
     }
 
-    // 요청 제한이면 상태를 지우지 않았으니 다시 예약해서 나중에 처리한다.
     logger.warn(
       `자동 바사삭이 요청 제한에 걸렸습니다 (${key(guildId, targetId)}). ${(wait / 1000).toFixed(1)}초 뒤 다시 시도합니다.`,
     );
