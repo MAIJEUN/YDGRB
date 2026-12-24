@@ -415,6 +415,27 @@ assert(
 );
 assert("메시지 id 도 보존됨", (await restartedAgain.getWish(G, pending.id))?.messageId === "555555555555555555");
 
+console.log("\n=== 5-1. 처리한 지 오래된 소원은 지운다 ===");
+const DAY = 24 * 60 * 60 * 1000;
+const realNow = Date.now;
+const makeWish = (content) =>
+  restartedAgain.createWish(G, { userId: A, content, attachments: [], channelId: "444444444444444444" });
+
+const waiting = await makeWish("아직 처리하지 않은 소원");
+Date.now = () => realNow() + 20 * DAY;
+const recent = await makeWish("열하루 전에 처리한 소원");
+await restartedAgain.resolveWish(G, recent.id, "accepted", B);
+Date.now = () => realNow() + 31 * DAY;
+const latest = await makeWish("방금 처리한 소원");
+const latestResult = await restartedAgain.resolveWish(G, latest.id, "accepted", B);
+Date.now = realNow;
+
+const has = async (id) => (await restartedAgain.getWish(G, id)) !== undefined;
+assert("처리한 지 30일이 넘은 것은 지움", !(await has(wish.id)) && !(await has(pending.id)));
+assert("  └ 30일이 안 된 것은 남김", await has(recent.id));
+assert("  └ 처리하지 않은 것은 오래돼도 남김", await has(waiting.id));
+assert("  └ 방금 처리한 것은 그대로 돌려줌", latestResult.ok && (await has(latest.id)));
+
 console.log("\n=== 6. 첨부파일 처리 ===");
 // 첨부를 다루는 부품은 소원 것만이 아니라 ui/ 에 있다 (퀴즈의 그림도 이걸 쓴다).
 const attach = await import(`${DIST}/ui/attachments.js`);

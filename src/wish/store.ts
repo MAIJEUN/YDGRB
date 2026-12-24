@@ -455,6 +455,22 @@ export type ResolveResult =
   | { readonly ok: false; readonly reason: "already"; readonly wish: WishRecord };
 
 /**
+ * 처리가 끝난 소원을 이만큼 들고 있는다.
+ *
+ * 끝난 기록이 하는 일은 버튼이 또 눌렸을 때 「이미 처리됐다」 고 막는 것뿐이다. 소원의
+ * 내용은 채널의 메시지에, 소원권이 오간 것은 역사에 남아 있다.
+ */
+const KEEP_RESOLVED_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 처리한 지 오래된 소원을 지운다. 아직 처리하지 않은 것은 아무리 오래돼도 남긴다. */
+function forgetOldWishes(guild: GuildData, now: number): void {
+  for (const [id, wish] of Object.entries(guild.wishes)) {
+    if (wish.status === "pending" || wish.resolvedAt === null) continue;
+    if (now - wish.resolvedAt > KEEP_RESOLVED_MS) delete guild.wishes[id];
+  }
+}
+
+/**
  * pending 인 소원만 처리한다.
  * 두 관리자가 동시에 눌러도 한 번만 반영되도록 상태 확인과 변경을 한 트랜잭션에서 한다.
  */
@@ -465,13 +481,15 @@ export async function resolveWish(
   adminId: string,
 ): Promise<ResolveResult> {
   return file.update((data) => {
-    const record = guildOf(data, guildId).wishes[wishId];
+    const guild = guildOf(data, guildId);
+    const record = guild.wishes[wishId];
     if (record === undefined) return { ok: false, reason: "missing" } as const;
     if (record.status !== "pending") return { ok: false, reason: "already", wish: record } as const;
 
     record.status = status;
     record.resolvedBy = adminId;
     record.resolvedAt = Date.now();
+    forgetOldWishes(guild, record.resolvedAt);
 
     return { ok: true, wish: record } as const;
   });
