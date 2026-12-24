@@ -274,7 +274,10 @@ assert("정보성이라 파랑", (views.match(/status: "info"/gu) ?? []).length 
 for (const rel of ["src/commands/server-info.ts", "src/commands/profile.ts"]) {
   const text = read(rel);
   assert(`${rel} — 렌더러를 지남`, /response\(|editResponse\(/u.test(text));
-  assert(`  └ flags 를 손으로 넣지 않음`, !text.includes("flags:"), text);
+  // 먼저 받아 둘 때의 나만 보기는 렌더러를 지나지 않는다 — 그것만 봐준다.
+  const rest = text.replace('deferReply({ flags: ["Ephemeral"] })', "");
+  assert(`  └ flags 를 손으로 넣지 않음`, !rest.includes("flags:"), text);
+  assert(`  └ 물어보러 가기 전에 먼저 받아 둠`, text.indexOf("deferReply(") > 0 && text.indexOf("deferReply(") < text.indexOf(".fetch("));
 }
 
 finish();
