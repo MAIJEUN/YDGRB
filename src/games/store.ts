@@ -92,18 +92,23 @@ export type JoinResult =
  *
  * 읽고-고치고-쓰기를 한 번의 `update` 안에서 하므로, 버튼을 연타하거나 여러 명이 동시에
  * 눌러도 정원을 넘기지 않는다.
+ *
+ * 단계도 같은 자리에서 본다. 부르는 쪽이 미리 봐도 그 사이에 「시작」 이 눌릴 수 있고,
+ * 그러면 룰렛이 이미 도는데 뽑힐 수 없는 사람이 참가자로 남는다.
  */
 export async function addPlayer(
   guildId: string,
   sessionId: string,
   userId: string,
   maxPlayers: number | null,
+  /** 이 단계일 때만 받는다 — 모집 버튼은 `recruiting`, 즉시 시작 게임은 `playing`. */
+  phase: Phase,
 ): Promise<JoinResult> {
   return file.update((data) => {
     const session = guildOf(data, guildId).sessions[sessionId];
 
     if (session === undefined) return { ok: false, reason: "gone" } as const;
-    if (session.phase === "ended") return { ok: false, reason: "closed" } as const;
+    if (session.phase !== phase) return { ok: false, reason: "closed" } as const;
     if (session.players.includes(userId)) return { ok: false, reason: "already" } as const;
 
     const limit = Math.min(maxPlayers ?? HARD_PLAYER_LIMIT, HARD_PLAYER_LIMIT);

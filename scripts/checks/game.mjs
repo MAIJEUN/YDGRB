@@ -1,7 +1,7 @@
 // 미니게임 형식 검증 — 두 방식 · 모집 · 정원 · 5분 마감 · 재시작 · 제목 · 화면.
 //
 // 가짜 게임 넷을 끼워 넣고 골격이 어떻게 구는지 본다. 실제 게임(/퀴즈)은 quiz 검사에서.
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -269,6 +269,29 @@ console.log("\n=== 3. 정원 ===");
   assert("정원이 차면 시작", played.length === 1, JSON.stringify(played));
   assert("  └ 참가자가 그대로 넘어감", played[0]?.players.length === 3, JSON.stringify(played[0]));
   assert("  └ 끝나면 판이 사라짐", (await store.getSession(G, session.id)) === undefined);
+}
+
+{
+  // 「참가」 와 「시작」 이 겹치면, 시작한 뒤에 들어온 사람은 뽑힐 수 없는데 참가자로 남는다.
+  const client = makeClient();
+  const { session } = await open(client, "duo", { channelId: "888888888888888897" });
+  await store.advance(G, session.id, "recruiting", "playing");
+
+  const late = await store.addPlayer(G, session.id, P3, 3, "recruiting");
+  assert("시작한 판에는 못 들어옴", !late.ok && late.reason === "closed", JSON.stringify(late));
+  await runner.stopGame(client, G, session.id, host, HOST);
+}
+{
+  // 탕수육은 메시지마다 join 을 부른다. 이미 들어온 사람이면 파일을 새로 쓰지 않는다.
+  const client = makeClient();
+  const { session } = await open(client, "chat", { channelId: "888888888888888898" });
+  const { context } = await runner.liveGame(session.id);
+
+  assert("즉시 시작 게임은 도는 중에 들어옴", (await context.join(P2)) === true);
+  rmSync(path.join(sandbox, "data", "games.json"));
+  assert("  └ 이미 들어왔으면 false", (await context.join(P2)) === false);
+  assert("  └ 파일을 새로 쓰지 않음", !existsSync(path.join(sandbox, "data", "games.json")));
+  await runner.stopGame(client, G, session.id, host, HOST);
 }
 
 assert(

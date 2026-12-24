@@ -195,7 +195,7 @@ export async function join(
 
   const seats = seatsOf(game, session);
 
-  const result = await addPlayer(guildId, sessionId, userId, seats);
+  const result = await addPlayer(guildId, sessionId, userId, seats, "recruiting");
   if (!result.ok) return result;
 
   // 다 찼으면 기다릴 이유가 없다 — 부르는 쪽이 바로 시작시킨다.
@@ -476,7 +476,17 @@ async function beginPlay(
     channel,
     host,
     join: async (userId) => {
-      const result = await addPlayer(session.guildId, session.id, userId, seatsOf(game, session));
+      // 이미 들어와 있으면 저장소를 건드리지 않는다. 탕수육은 메시지마다 여기를 지나는데,
+      // 그때마다 파일을 새로 쓰면 바뀐 것도 없이 디스크만 돈다.
+      if (session.players.includes(userId)) return false;
+
+      const result = await addPlayer(
+        session.guildId,
+        session.id,
+        userId,
+        seatsOf(game, session),
+        "playing",
+      );
       if (result.ok) session.players = [...result.session.players];
       return result.ok;
     },
