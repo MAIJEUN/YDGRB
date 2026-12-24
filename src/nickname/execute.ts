@@ -7,7 +7,14 @@ import { MODE_LABEL, type Mode } from "./ids.js";
 import { activeRun, beginRun, type ActiveRun } from "./registry.js";
 import { applyNickname, memberFetchRetryDelay } from "./runner.js";
 import { cancelAllExpiry, cancelExpiry, scheduleExpiry } from "./scheduler.js";
-import { clearAllStates, clearState, setState } from "./store.js";
+import {
+  clearAllStates,
+  clearState,
+  getState,
+  setState,
+  statesOf,
+  type NicknameState,
+} from "./store.js";
 import { preparingView, progressView, resultView, type ViewOptions } from "./views.js";
 import { speak } from "../ui/tone.js";
 
@@ -28,6 +35,51 @@ async function refuse(
   await interaction.reply(
     response({ status: "failure", title, description, user: interaction.user }),
   );
+}
+
+/** 예약 한 칸. `state` 가 undefined 면 그 칸은 비어 있었다. */
+interface Slot {
+  readonly targetId: string | null;
+  readonly state: NicknameState | undefined;
+}
+
+/** 이번 작업이 손댈 칸들의 **지금 모습**. 실패했을 때 되돌리려고 떠 둔다. */
+async function slotsBefore(guildId: string, options: RunOptions): Promise<Slot[]> {
+  if (options.targetIds.length > 0) {
+    return Promise.all(
+      options.targetIds.map(async (targetId) => ({ targetId, state: await getState(guildId, targetId) })),
+    );
+  }
+
+  // 서버 전체 바사삭은 개별 예약까지 지운다.
+  if (options.mode === "basasak") {
+    return (await statesOf(guildId)).map((state) => ({ targetId: state.targetId ?? null, state }));
+  }
+  return [{ targetId: null, state: await getState(guildId, null) }];
+}
+
+/**
+ * 예약을 떠 둔 모습으로 되돌린다. **한 명도 못 바꿨을 때** 쓴다.
+ *
+ * 안 되돌리면 걸리지도 않은 뚜따이가 끝났다며 서버 전원의 별명을 지운다. 바사삭 쪽은
+ * 거꾸로, 별명은 그대로인데 저절로 풀릴 예약만 사라진다.
+ */
+async function restoreSchedule(
+  interaction: ChatInputCommandInteraction,
+  guildId: string,
+  slots: readonly Slot[],
+): Promise<void> {
+  for (const { targetId, state } of slots) {
+    cancelExpiry(guildId, targetId);
+
+    if (state === undefined) {
+      await clearState(guildId, targetId);
+      continue;
+    }
+
+    await setState(guildId, { ...state, targetId });
+    if (state.expiresAt !== null) scheduleExpiry(interaction.client, guildId, targetId, state.expiresAt);
+  }
 }
 
 /**
@@ -127,6 +179,7 @@ export async function runNicknameChange(
       .catch(() => null);
 
     // 예약을 먼저 저장한다 — 작업 중에 봇이 꺼져도 만료 예약은 남아 있어야 한다.
+    const before = await slotsBefore(guild.id, options);
     await updateSchedule(interaction, guild.id, options, messageId);
 
     let result;
@@ -142,6 +195,9 @@ export async function runNicknameChange(
         },
       });
     } catch (error) {
+      // 멤버를 못 받아 온 것이라 아직 아무도 안 바꿨다.
+      await restoreSchedule(interaction, guild.id, before);
+
       const throttled = memberFetchRetryDelay(error) !== undefined;
 
       // 요청 제한은 스택 트레이스를 남길 만한 오류가 아니다.
@@ -163,6 +219,8 @@ export async function runNicknameChange(
       );
       return;
     }
+
+    if (result.changed + result.skipped === 0) await restoreSchedule(interaction, guild.id, before);
 
     if (result.failures.length > 0) {
       logger.info(`${label} 실패 사유 — ${result.failures.join(" / ")}`);

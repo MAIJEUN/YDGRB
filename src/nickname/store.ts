@@ -77,6 +77,15 @@ export async function getState(
   return targetId === null ? (guild.all ?? undefined) : guild.members[targetId];
 }
 
+/** 이 서버에 걸려 있는 것 전부 — 전체와 개별을 가리지 않는다. */
+export async function statesOf(guildId: string): Promise<NicknameState[]> {
+  const raw = (await file.read()).guilds[guildId];
+  if (raw === undefined) return [];
+
+  const guild = normalize(raw);
+  return [...(guild.all === null ? [] : [guild.all]), ...Object.values(guild.members)];
+}
+
 export async function setState(guildId: string, state: NicknameState): Promise<void> {
   await file.update((data) => {
     const guild = guildOf(data, guildId);

@@ -51,4 +51,89 @@ console.log("\n=== 1. 한 번에 하나만 ===");
   assert("  └ 다 끝나면 비어 있음", activeRun(G) === undefined);
 }
 
+// ── 2. 한 명도 못 바꿨으면 예약도 없던 일로 ────────────────
+//
+// 뚜따이는 예약부터 저장한다. 실패했는데 예약이 남으면, 걸리지도 않은 뚜따이가 끝났다며
+// 그 시각에 서버 전원의 별명을 지운다.
+console.log("\n=== 2. 실패하면 예약도 되돌림 ===");
+const store = await import(`${DIST}/nickname/store.js`);
+const scheduler = await import(`${DIST}/nickname/scheduler.js`);
+const { runNicknameChange } = await import(`${DIST}/nickname/execute.js`);
+
+const U = "444444444444444444";
+const HOUR = 60 * 60 * 1000;
+const unknownMember = new DiscordAPIError({ code: 10007, message: "Unknown Member" }, 10007, 404, "GET", "https://discord.com", {});
+const client = { users: { fetch: async () => null }, user: null };
+
+/** `members` 가 배열이면 그 사람들이 있는 서버, 오류면 목록을 못 받아 오는 서버. */
+function makeInteraction(members) {
+  const said = [];
+  const fetch = async (id) => {
+    if (members instanceof Error) throw members;
+    if (id === undefined) return new Map(members.map((member) => [member.id, member]));
+    const found = members.find((member) => member.id === id);
+    if (found === undefined) throw unknownMember;
+    return found;
+  };
+  const guild = {
+    id: G,
+    ownerId: ADMIN,
+    memberCount: 99,
+    members: { me: { permissions: { has: () => true } }, cache: new Map(), fetch },
+  };
+  return {
+    said,
+    client,
+    guild,
+    channelId: CH,
+    user: { id: ADMIN, username: "관리자", tag: "관리자" },
+    deferred: false,
+    deferReply: async function () { this.deferred = true; said.push("받았다"); },
+    reply: async () => said.push("답"),
+    editReply: async (payload) => said.push(payload),
+    fetchReply: async () => ({ id: "555555555555555555" }),
+  };
+}
+
+/** 별명을 바꿀 수 있는 사람. `locked` 면 역할이 높아 못 바꾼다. */
+const person = (id, locked = false) => ({
+  id,
+  nickname: null,
+  user: { bot: false },
+  setNickname: async function (nickname) {
+    if (locked) throw new DiscordAPIError({ code: 50013, message: "Missing Permissions" }, 50013, 403, "PATCH", "https://discord.com", {});
+    this.nickname = nickname;
+  },
+});
+
+const dduttai = (targetIds = [], ms = HOUR) => ({ mode: "dduttai", nickname: "뚜따", expiresAt: Date.now() + ms, targetIds });
+const basasak = (targetIds = []) => ({ mode: "basasak", nickname: null, expiresAt: null, targetIds });
+const booked = () => scheduler.reservations().map((item) => item.targetId ?? "전원").sort().join();
+
+{
+  await runNicknameChange(makeInteraction(new Error("ECONNRESET")), dduttai());
+  assert("목록을 못 받아 오면 예약도 없음", booked() === "" && (await store.getState(G, null)) === undefined, booked());
+
+  await runNicknameChange(makeInteraction([person(U, true)]), dduttai([U]));
+  assert("  └ 역할이 높아 못 바꿔도", booked() === "" && (await store.getState(G, U)) === undefined, booked());
+
+  const some = [person(U), person("666666666666666666", true)];
+  await runNicknameChange(makeInteraction(some), dduttai());
+  assert("한 명이라도 바꿨으면 예약은 남음", booked() === "전원", booked());
+
+  const kept = await store.getState(G, null);
+  await runNicknameChange(makeInteraction(new Error("ECONNRESET")), { ...dduttai([], 5 * HOUR), nickname: "새것" });
+  const now = await store.getState(G, null);
+  assert("다시 걸다 실패하면 걸려 있던 것이 남음", now?.nickname === "뚜따" && now.expiresAt === kept.expiresAt, JSON.stringify(now));
+  assert("  └ 끝나는 시각도 그대로", scheduler.reservations()[0]?.at === kept.expiresAt);
+
+  await runNicknameChange(makeInteraction(some), dduttai([U]));
+  assert("개별은 따로 예약", booked() === `${U},전원`, booked());
+  await runNicknameChange(makeInteraction(new Error("ECONNRESET")), basasak());
+  assert("바사삭이 실패하면 저절로 풀릴 예약이 남음", booked() === `${U},전원`, booked());
+
+  await runNicknameChange(makeInteraction(some), basasak());
+  assert("  └ 되면 전부 정리", booked() === "" && (await store.statesOf(G)).length === 0, booked());
+}
+
 finish();
