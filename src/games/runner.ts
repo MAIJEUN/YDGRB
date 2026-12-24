@@ -201,7 +201,10 @@ export async function join(
 }
 
 export async function leave(guildId: string, sessionId: string, userId: string) {
-  return removePlayer(guildId, sessionId, userId);
+  const result = await removePlayer(guildId, sessionId, userId);
+  if (result.ok) getGame(result.session.gameId)?.onLeave?.(sessionId, userId);
+
+  return result;
 }
 
 /**

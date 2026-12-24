@@ -312,6 +312,12 @@ console.log("\n=== 8. 기간은 시작한 뒤에 ===");
     String(recruiting.closesAt - Date.now()),
   );
 
+  // 냈다가 나간 사람은 후보에서도 빠진다. 남아 있으면 투표 버튼이 생기고 당선까지 된다.
+  await runner.join(G, opened.session.id, P(3));
+  poll.addCandidate(opened.session.id, { userId: P(3), name: "다", pledge: "나갈 사람" });
+  await runner.leave(G, opened.session.id, P(3));
+  assert("  └ 모집 중에 나가면 후보에서도 빠짐", poll.pollOf(opened.session.id).candidates.length === 0);
+
   await runner.join(G, opened.session.id, P(1));
   await runner.join(G, opened.session.id, P(2));
   poll.addCandidate(opened.session.id, { userId: P(1), name: "가", pledge: null });

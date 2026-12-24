@@ -202,6 +202,12 @@ export interface GameDefinition {
   joinModal?(session: GameSession): ModalBuilder;
 
   /**
+   * 모으는 동안 한 사람이 **나갔다.** 게임이 사람마다 들고 있는 것(국민투표의 공약)이
+   * 있으면 여기서 지운다. 안 지우면 참가자 명단에는 없는데 판에는 남는다.
+   */
+  onLeave?(sessionId: string, userId: string): void;
+
+  /**
    * 판이 도는 동안 그 채널에 올라온 메시지. 퀴즈처럼 **채팅으로 겨루는** 게임이 쓴다.
    *
    * 봇 메시지와 다른 채널은 걸러서 온다.
