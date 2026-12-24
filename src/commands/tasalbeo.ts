@@ -179,7 +179,8 @@ export default defineCommand({
 
     // 이미 걸려 있으면 기간만 늘린다 — 걸기 전 별명은 처음 것을 그대로 지킨다.
     // 안 그러면 두 번째 실행에서 「타살버맞」 이 원래 별명으로 저장돼 영영 못 되돌린다.
-    const previousNickname = current?.previousNickname ?? target.nickname;
+    // 별명이 없던 사람은 `null` 로 저장돼 있다. 그것도 「처음 것」 이라 `??` 로 넘기면 안 된다.
+    const previousNickname = current === undefined ? target.nickname : current.previousNickname;
 
     try {
       const role = await ensureMuteRole(interaction.guild);

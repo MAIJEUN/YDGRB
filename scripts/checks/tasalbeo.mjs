@@ -158,8 +158,8 @@ console.log("\n=== 8. 다시 걸어도 원래 별명을 지킴 ===");
 const commandSource = read("src/commands/tasalbeo.ts");
 assert(
   "이미 걸려 있으면 처음 별명을 그대로",
-  commandSource.includes("current?.previousNickname ?? target.nickname"),
-  "두 번째 실행에서 「타살버맞」 이 원래 별명으로 저장되면 영영 못 되돌린다",
+  commandSource.includes("current === undefined ? target.nickname : current.previousNickname"),
+  "두 번째 실행에서 「타살버맞」 이 원래 별명으로 저장되면 영영 못 되돌린다. 별명이 없던 사람(null)도 마찬가지다",
 );
 assert("해제는 releaseTasalbeo 로", commandSource.includes("releaseTasalbeo("));
 assert("  └ 푼 사람을 넘김", /releaseTasalbeo\([\s\S]{0,120}interaction\.user\.id/u.test(commandSource));
