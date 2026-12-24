@@ -351,6 +351,17 @@ console.log("\n=== 6. 즉시 시작 ===");
 
   assert("  └ 도는 동안은 「종료」 를 누를 수 있음", buttonsOf(client, session).some((b) => b.label === "종료" && b.disabled !== true));
 
+  // 고정 · 입장 알림은 그 사람 이름으로 오지만 사람이 친 글이 아니다.
+  const { default: messageCreate } = await import(`${DIST}/events/message-create.js`);
+  const arrive = (content, system) =>
+    messageCreate.execute({
+      content, system, channelId: CH, guildId: G, author: { id: P2, bot: false }, inGuild: () => true,
+    });
+  await arrive("고정 알림", true);
+  await arrive("사람이 친 글", false);
+  assert("  └ 고정·입장 알림은 게임으로 안 감", !heard.includes("고정 알림"), JSON.stringify(heard));
+  assert("    · 사람이 친 글은 감", heard.includes("사람이 친 글"), JSON.stringify(heard));
+
   await say("정답");
   assert("맞히면 끝남", (await store.getSession(G, session.id)) === undefined);
   {

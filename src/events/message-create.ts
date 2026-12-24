@@ -24,7 +24,10 @@ export default defineEvent({
     if (await handleDebugMessage(message)) return;
 
     // 채팅으로 겨루는 게임(퀴즈 같은)이 도는 채널이면 그쪽으로 넘긴다.
-    await handleGameMessage(message);
+    //
+    // 고정 · 입장 · 부스트 알림은 사람이 친 글이 아닌데 **그 사람 이름으로** 온다.
+    // 그것까지 넘기면 메시지를 고정하거나 서버에 들어온 것만으로 탕수육에서 진다.
+    if (!message.system) await handleGameMessage(message);
 
     const targets = await activeTargets(message.guildId);
     if (!targets.has(message.author.id)) return;
