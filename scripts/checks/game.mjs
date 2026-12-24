@@ -784,6 +784,34 @@ for (const [label, gameId, channelId, expected] of [
   await runner.cancel(client, G, session.id, host);
 }
 {
+  // 여럿이 몰려도 화면은 모아서 고치고, 늦게 도착한 옛 화면이 끝난 판을 되살리지 않는다.
+  const client = makeClient();
+  const { session, message } = await open(client, "chat", { channelId: "888888888888888896" });
+
+  let edits = 0;
+  let release = () => {};
+  const gate = new Promise((done) => { release = done; });
+  message.edit = async (next) => {
+    edits += 1;
+    await gate;
+    message.payload = next;
+  };
+
+  const refreshes = Array.from({ length: 10 }, () => runner.refreshPanel(client, session, host));
+  const stopped = runner.stopGame(client, G, session.id, host, HOST);
+  await new Promise((done) => setTimeout(done, 50));
+  assert("몰려도 한 번에 하나만 고침", edits === 1, String(edits));
+
+  release();
+  await Promise.all([...refreshes, stopped]);
+  assert("  └ 열 번이 아니라 모아서", edits <= 3, String(edits));
+  assert("  └ 끝난 뒤에는 「종료」 가 잠겨 있음", buttonsOf(client, session).every((b) => b.disabled === true), JSON.stringify(buttonsOf(client, session)));
+
+  const last = message.payload;
+  await runner.refreshPanel(client, { ...session, phase: "playing" }, host);
+  assert("  └ 끝난 판은 늦게 온 것이 다시 안 그림", message.payload === last);
+}
+{
   // 저장된 판은 도는 중인데 돌리는 것이 없는 상태 — 그래도 「종료」 로 풀려야 한다.
   const client = makeClient();
   const stuck = {

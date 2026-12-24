@@ -344,7 +344,7 @@ console.log("\n=== 9. 몇 명인지는 뜨고, 누구인지는 안 뜬다 ===");
   assert("    · 같은 사람을 다시 눌렀으면 그대로", source.includes("if (result.changed)"));
   assert(
     "  └ 도는 판도 다시 그릴 수 있음",
-    read("src/games/runner.ts").includes('if (session.phase === "playing")'),
+    read("src/games/runner.ts").includes('if (session.phase === "playing" && live.has(sessionId))'),
     "refreshPanel 이 모집 중에만 그리면 표가 멈춰 보인다",
   );
   assert("공약 상태는 메모리에만", !read("src/games/list/vote.ts").includes("JsonFile"));

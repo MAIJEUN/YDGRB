@@ -225,6 +225,7 @@ export async function expireRecruiting(
   // 단계를 먼저 옮겨 둔다 — 마감 타이머와 「접기」 버튼이 겹쳐도 한 번만 처리되게.
   const closed = await advance(guildId, sessionId, "recruiting", "ended");
   if (closed === undefined) return;
+  await settlePanel(sessionId);
 
   const game = getGame(session.gameId);
   if (game !== undefined) {
@@ -258,6 +259,7 @@ export async function startNow(
 
   holdOpening(playing);
   try {
+    await settlePanel(sessionId);
     await replaceMessage(client, playing, startedView(game, playing, host));
     await beginPlay(client, game, playing, host);
   } finally {
@@ -336,12 +338,56 @@ export async function stopGame(
  * 것이 바뀔 때마다(국민투표의 표 같은).
  *
  * 끝난 판은 건드리지 않는다. 그 자리에는 이미 결과가 붙어 있다.
+ *
+ * 여럿이 몰리면 **한 번으로 모은다.** 고치는 동안 들어온 것은 다 고친 뒤 한 번만 더
+ * 그린다. 누를 때마다 따로 고치면 편집 제한에 걸려 줄이 밀리고, 숫자가 한참 늦게 따라온다.
  */
 export async function refreshPanel(
   client: Client,
-  session: GameSession,
+  { guildId, id }: Pick<GameSession, "guildId" | "id">,
   host: User,
 ): Promise<void> {
+  const running = painting.get(id);
+  if (running !== undefined) {
+    running.again = true;
+    await running.done;
+    return;
+  }
+
+  const job = { again: true, done: Promise.resolve() };
+  painting.set(id, job);
+
+  job.done = (async () => {
+    try {
+      while (job.again) {
+        job.again = false;
+        await paint(client, guildId, id, host);
+      }
+    } finally {
+      painting.delete(id);
+    }
+  })();
+
+  await job.done;
+}
+
+/** 지금 고치는 중인 판 화면. `again` 이면 다 고친 뒤 한 번 더 그린다. */
+const painting = new Map<string, { again: boolean; done: Promise<void> }>();
+
+/**
+ * 고치던 것이 끝나기를 기다린다. 단계를 옮긴 **뒤에** 부른다.
+ *
+ * 안 기다리면 늦게 도착한 옛 화면이 새 화면을 덮는다 — 끝난 판에 「종료」 가 되살아난다.
+ */
+async function settlePanel(sessionId: string): Promise<void> {
+  await painting.get(sessionId)?.done;
+}
+
+/** 부른 쪽이 들고 있던 것이 아니라 **지금 저장된 판**을 그린다. 그 사이에 바뀌었을 수 있다. */
+async function paint(client: Client, guildId: string, sessionId: string, host: User): Promise<void> {
+  const session = live.get(sessionId)?.context.session ?? (await getSession(guildId, sessionId));
+  if (session === undefined) return;
+
   const game = getGame(session.gameId);
   if (game === undefined) return;
 
@@ -349,7 +395,7 @@ export async function refreshPanel(
     await replaceMessage(client, session, recruitView(game, session, host));
     return;
   }
-  if (session.phase === "playing") {
+  if (session.phase === "playing" && live.has(sessionId)) {
     await replaceMessage(client, session, startedView(game, session, host));
   }
 }
@@ -540,6 +586,7 @@ async function end(
 
   try {
     const ended = (await advance(session.guildId, session.id, "playing", "ended")) ?? session;
+    await settlePanel(session.id);
 
     // 판 화면의 버튼을 잠근다 — 「종료」 와 게임 버튼이 살아 있으면 끝난 판을 또 누르게
     // 된다. 색과 내용은 그대로 둔다(규칙 11). 바뀌는 것은 버튼뿐이다.
