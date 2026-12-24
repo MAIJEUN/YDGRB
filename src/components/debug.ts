@@ -7,6 +7,7 @@ import { asViews } from "../debug/handle.js";
 import { NAMESPACE, RESTART_EXIT_CODE } from "../debug/ids.js";
 import { card } from "../debug/views.js";
 import { logger } from "../logger.js";
+import { settleWrites } from "../storage/json-file.js";
 import { stopAllLoops } from "../tasalbeo/runner.js";
 import { defineComponentHandler } from "../types.js";
 import { updateResponse } from "../ui/response.js";
@@ -147,5 +148,6 @@ async function shutdown(client: Client, code: number): Promise<void> {
     logger.error("종료 중 오류", error);
   }
 
+  await settleWrites();
   process.exit(code);
 }

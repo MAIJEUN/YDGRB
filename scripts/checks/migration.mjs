@@ -3,11 +3,11 @@
 // 봇을 쓰는 사람은 data/ 를 그대로 들고 새 버전으로 올라간다. 형식이 바뀔 때마다
 // 예전 파일을 못 읽으면 기록이 통째로 사라진 것처럼 보인다. 그래서 **읽을 수 있는지**와
 // **한 번 저장하면 새 형식으로 올라오는지**를 같이 본다.
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { DIST, assert, finish } from "./_harness.mjs";
+import { DIST, PROJECT, assert, finish } from "./_harness.mjs";
 
 // 저장소는 import 시점의 cwd 로 data/ 경로를 잡는다. 먼저 옮겨 두어야 한다.
 const sandbox = mkdtempSync(path.join(tmpdir(), "migration-"));
@@ -185,7 +185,7 @@ mkdirSync(path.join(brokenDir, "data"));
 writeFileSync(path.join(brokenDir, "data", "timeouts.json"), "{ 이건 JSON 이 아니다");
 process.chdir(brokenDir);
 
-const { JsonFile } = await import(`${DIST}/storage/json-file.js`);
+const { JsonFile, settleWrites } = await import(`${DIST}/storage/json-file.js`);
 const file = new JsonFile(path.join(brokenDir, "data", "timeouts.json"), () => ({ guilds: {} }));
 
 let threw = false;
@@ -198,6 +198,38 @@ assert("깨진 JSON 은 오류로", threw, "빈 값으로 덮어쓰면 기록이
 
 const missing = new JsonFile(path.join(brokenDir, "data", "없는파일.json"), () => ({ guilds: {} }));
 assert("  └ 파일이 없을 때만 빈 값으로 시작", JSON.stringify(await missing.read()) === '{"guilds":{}}');
+
+// ── 9. 저장하지 못했을 때 ───────────────────────────────────
+console.log("\n=== 9. 저장하지 못한 것은 없던 일로 ===");
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "write-"));
+  const target = path.join(dir, "data", "count.json");
+  const counter = new JsonFile(target, () => ({ n: 0 }));
+  await counter.update((data) => { data.n = 1; });
+
+  // 저장할 자리에 폴더가 있으면 이름을 바꿀 수 없다.
+  rmSync(target);
+  mkdirSync(path.join(target, "막힘"), { recursive: true });
+  const failed = await counter.update((data) => { data.n = 100; }).then(() => false, () => true);
+  assert("저장하지 못하면 실패로", failed);
+
+  rmSync(target, { recursive: true });
+  writeFileSync(target, JSON.stringify({ n: 1 }));
+  assert("  └ 메모리에도 안 남음", (await counter.read()).n === 1, JSON.stringify(await counter.read()));
+
+  const half = await counter.update((data) => { data.n = 50; throw new Error("고치다 멈춤"); }).then(() => false, () => true);
+  assert("  └ 고치다 멈춘 것도", half && (await counter.read()).n === 1);
+  await counter.update((data) => { data.n += 1; });
+  assert("  └ 그다음 저장은 됨", JSON.parse(readFileSync(target, "utf8")).n === 2);
+
+  // 끄기 직전에 부르는 것. 줄 서 있던 것까지 전부 파일에 남아야 한다.
+  for (let index = 0; index < 20; index += 1) void counter.update((data) => { data.n += 1; });
+  await settleWrites();
+  assert("끄기 전에 하던 저장을 마침", JSON.parse(readFileSync(target, "utf8")).n === 22, readFileSync(target, "utf8"));
+  for (const rel of ["src/index.ts", "src/components/debug.ts"]) {
+    assert(`  └ ${rel}`, readFileSync(`${PROJECT}/${rel}`, "utf8").includes("settleWrites"));
+  }
+}
 
 process.chdir(sandbox);
 finish();

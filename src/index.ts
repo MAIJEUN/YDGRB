@@ -11,6 +11,7 @@ import { collectCommands } from "./loaders/commands.js";
 import { collectComponentHandlers } from "./loaders/components.js";
 import { registerEvents } from "./loaders/events.js";
 import { logger } from "./logger.js";
+import { settleWrites } from "./storage/json-file.js";
 import { stopAllLoops } from "./tasalbeo/runner.js";
 import { contextMenuKey } from "./types.js";
 
@@ -85,10 +86,10 @@ function installProcessHandlers(client: Client): void {
     logger.error("처리되지 않은 예외", error);
   });
 
-  // Ctrl+C 로 껐을 때 게이트웨이 연결을 정리하고 나간다.
+  // Ctrl+C 로 끄거나 창을 닫았을 때(SIGHUP) 게이트웨이 연결을 정리하고, 하던 저장을 마치고 나간다.
   let shuttingDown = false;
 
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
       if (shuttingDown) return;
       shuttingDown = true;
@@ -100,9 +101,14 @@ function installProcessHandlers(client: Client): void {
       cancelAllCloses();
       cancelAllPending();
 
-      void Promise.resolve(client.destroy()).finally(() => {
-        process.exit(0);
-      });
+      void Promise.resolve(client.destroy())
+        .catch((error: unknown) => {
+          logger.error("종료 중 오류", error);
+        })
+        .then(settleWrites)
+        .finally(() => {
+          process.exit(0);
+        });
     });
   }
 }
