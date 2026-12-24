@@ -42,7 +42,7 @@ export default defineComponentHandler({
     const [action, sessionId = ""] = args;
     if (action !== ACTION.press) return;
 
-    const running = liveGame(sessionId);
+    const running = await liveGame(sessionId);
     if (running === undefined) {
       await interaction.reply(
         response(refusedView("끝난 판", PROBLEM["gone"] ?? "", interaction.user)),

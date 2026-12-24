@@ -739,6 +739,34 @@ for (const [label, gameId, channelId, expected] of [
   assert("  └ 판도 안 남음", (await store.activeInChannel(G, "888888888888888892")) === undefined);
 }
 {
+  // 버튼은 화면이 뜨는 순간부터 눌린다. 메시지를 붙이는 동안 누른 것도 받아야 한다.
+  heard.length = 0;
+  const client = makeClient();
+  const channelId = "888888888888888894";
+  const opened = await runner.openGame(registry.getGame("chat"), G, channelId, host, {});
+  const say = (id, content) =>
+    runner.handleGameMessage({ id, content, channelId, guildId: G, author: { id: P2 } });
+
+  const pressed = runner.liveGame(opened.session.id);
+  const early = say("999", "화면이 뜨기 전에 한 말");
+  const quick = say("5000", "뜨자마자 친 답");
+
+  const message = await client.makeChannel(channelId).send(channelMessage(opened.view));
+  await runner.attach(client, registry.getGame("chat"), opened.session, message, host);
+  await Promise.all([early, quick]);
+
+  assert("열리는 중에 누른 것은 기다렸다 받음", (await pressed)?.context.session.id === opened.session.id);
+  assert("  └ 뜨자마자 친 답도 받음", heard.includes("뜨자마자 친 답"), JSON.stringify(heard));
+  assert("  └ 화면보다 먼저 한 말은 안 침", !heard.includes("화면이 뜨기 전에 한 말"), JSON.stringify(heard));
+  await runner.stopGame(client, G, opened.session.id, host, HOST);
+  assert("  └ 끝난 판은 없다고 함", (await runner.liveGame(opened.session.id)) === undefined);
+
+  const failed = await runner.openGame(registry.getGame("chat"), G, channelId, host, {});
+  const waiting = runner.liveGame(failed.session.id);
+  await runner.abandon(failed.session);
+  assert("  └ 못 열었으면 기다리던 것도 놓아줌", (await waiting) === undefined);
+}
+{
   // 저장된 판은 도는 중인데 돌리는 것이 없는 상태 — 그래도 「종료」 로 풀려야 한다.
   const client = makeClient();
   const stuck = {

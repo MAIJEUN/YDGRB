@@ -104,6 +104,7 @@ export async function openGame(
 
   const opened = await openSession(session);
   if (!opened.ok) return { ok: false, running: opened.running };
+  if (!recruiting) holdOpening(session);
 
   try {
     options.prepare?.(session.id);
@@ -128,6 +129,7 @@ export async function openGame(
 export async function abandon(session: GameSession): Promise<void> {
   cancelClose(session.guildId, session.id);
   live.delete(session.id);
+  releaseOpening(session.id);
   await dropSession(session.guildId, session.id);
 }
 
@@ -254,8 +256,13 @@ export async function startNow(
   const playing = await advance(guildId, sessionId, "recruiting", "playing", closesAt);
   if (playing === undefined) return false;
 
-  await replaceMessage(client, playing, startedView(game, playing, host));
-  await beginPlay(client, game, playing, host);
+  holdOpening(playing);
+  try {
+    await replaceMessage(client, playing, startedView(game, playing, host));
+    await beginPlay(client, game, playing, host);
+  } finally {
+    releaseOpening(sessionId);
+  }
 
   return true;
 }
@@ -293,6 +300,8 @@ export async function stopGame(
   host: User,
   byId: string,
 ): Promise<boolean> {
+  await opening.get(sessionId)?.ready;
+
   const session = await getSession(guildId, sessionId);
   if (session === undefined) return false;
 
@@ -357,6 +366,31 @@ export async function refreshPanel(
  */
 const live = new Map<string, { readonly game: GameDefinition; readonly context: GameContext }>();
 
+/**
+ * 화면은 떴는데 **아직 돌지 않는 판.** 메시지를 붙이는 짧은 동안이다.
+ *
+ * 버튼은 화면이 뜨는 순간부터 눌린다. 그때 `live` 에 없다고 「끝난 판」 으로 보면, 가장
+ * 빨리 누른 사람이 거절당하고 판 화면까지 잠긴다. 여기 있으면 돌기 시작할 때까지 기다린다.
+ */
+const opening = new Map<
+  string,
+  { readonly channelId: string; readonly ready: Promise<void>; readonly release: () => void }
+>();
+
+function holdOpening(session: GameSession): void {
+  let release = (): void => undefined;
+  const ready = new Promise<void>((done) => {
+    release = done;
+  });
+  opening.set(session.id, { channelId: session.channelId, ready, release });
+}
+
+/** 돌기 시작했거나, 못 열고 접었다. 어느 쪽이든 기다리던 것을 놓아준다. */
+function releaseOpening(sessionId: string): void {
+  opening.get(sessionId)?.release();
+  opening.delete(sessionId);
+}
+
 /** 두 번 끝나지 않게 하는 표식. 게임이 여러 갈래로 끝나도 한 번만 정리된다. */
 const finished = new Set<string>();
 
@@ -377,7 +411,7 @@ async function beginPlay(
   const channel = await fetchChannel(client, session.channelId);
   if (channel === null) {
     logger.warn(`게임: 채널을 찾지 못해 판을 접습니다 (${session.id})`);
-    await dropSession(session.guildId, session.id);
+    await abandon(session);
     return;
   }
 
@@ -398,6 +432,7 @@ async function beginPlay(
   };
 
   live.set(session.id, { game, context });
+  releaseOpening(session.id);
   armClock(client, session, host);
 
   try {
@@ -444,24 +479,38 @@ async function finishPlay(
 /**
  * 돌고 있는 판을 집는다. 버튼으로 겨루는 게임이 자기 핸들러에서 쓴다.
  *
- * 진행 중인 판은 재시작을 견디지 않으므로, 없으면 이미 끝난 판이다.
+ * 막 열리는 중이면 돌기 시작할 때까지 기다린다. 진행 중인 판은 재시작을 견디지 않으므로,
+ * 그러고도 없으면 이미 끝난 판이다.
  */
-export function liveGame(
+export async function liveGame(
   sessionId: string,
-): { readonly game: GameDefinition; readonly context: GameContext } | undefined {
+): Promise<{ readonly game: GameDefinition; readonly context: GameContext } | undefined> {
+  await opening.get(sessionId)?.ready;
   return live.get(sessionId);
+}
+
+/** 판 화면이 뜬 **뒤에** 올라온 메시지인가. 디스코드 id 는 시간 순서대로 커진다. */
+function isAfterPanel(message: Message, session: GameSession): boolean {
+  return session.messageId === null || BigInt(message.id) > BigInt(session.messageId);
 }
 
 /**
  * 그 채널에서 돌고 있는 판에 메시지를 넘긴다.
  *
  * 저장소를 뒤지지 않는다 — 살아 있는 판은 메모리에 있고, 메시지마다 파일을 읽을 수는 없다.
+ *
+ * 막 열리는 중인 판이면 기다렸다가 넘긴다 — 화면이 뜨자마자 친 답도 답이다. 다만 화면보다
+ * **먼저** 올라온 메시지는 빼놓는다. 아직 판이 있는 줄도 모르고 한 말이다.
  */
 export async function handleGameMessage(message: Message<true>): Promise<void> {
+  const starting = [...opening.values()].find((found) => found.channelId === message.channelId);
+  await starting?.ready;
+
   for (const { game, context } of live.values()) {
     if (game.onMessage === undefined) continue;
     if (context.session.channelId !== message.channelId) continue;
     if (context.session.guildId !== message.guildId) continue;
+    if (starting !== undefined && !isAfterPanel(message, context.session)) return;
 
     try {
       await game.onMessage(context, message);

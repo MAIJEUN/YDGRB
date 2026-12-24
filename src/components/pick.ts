@@ -14,6 +14,7 @@ import pick, {
   roundName,
 } from "../games/list/pick.js";
 import { liveGame, refreshPanel } from "../games/runner.js";
+import type { GameContext } from "../games/types.js";
 import { noticeView, refusedView, startedView } from "../games/views.js";
 import { defineComponentHandler, type ComponentInteraction } from "../types.js";
 import { lockMessage } from "../ui/lock.js";
@@ -108,7 +109,7 @@ async function press(
 ): Promise<void> {
   if (!interaction.isButton()) return;
 
-  const running = liveGame(sessionId);
+  const running = await liveGame(sessionId);
   if (running === undefined) {
     await interaction.reply(
       response(refusedView("끝난 판", PROBLEM["gone"] ?? "", interaction.user)),
@@ -130,7 +131,7 @@ async function press(
   }
 
   if (round.mode === MODE.choice && interaction.user.id === context.session.hostId) {
-    await settle(interaction, sessionId, number);
+    await settle(interaction, context, number);
     return;
   }
 
@@ -173,16 +174,15 @@ async function press(
  */
 async function settle(
   interaction: ComponentInteraction,
-  sessionId: string,
+  context: GameContext,
   number: number,
 ): Promise<void> {
   if (!interaction.isButton()) return;
 
-  const running = liveGame(sessionId);
+  const sessionId = context.session.id;
   const round = pickOf(sessionId);
-  if (running === undefined || round === undefined) return;
+  if (round === undefined) return;
 
-  const { context } = running;
   const winners = reveal(sessionId, number);
   const field = pickField(round);
   dropPick(sessionId);

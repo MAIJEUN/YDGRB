@@ -143,7 +143,7 @@ async function pick(
 ): Promise<void> {
   if (!interaction.isButton()) return;
 
-  const running = liveGame(sessionId);
+  const running = await liveGame(sessionId);
   if (running === undefined) {
     await interaction.reply(
       response(refusedView("끝난 투표", VOTE_PROBLEM["gone"] ?? "", interaction.user)),
