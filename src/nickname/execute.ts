@@ -4,7 +4,7 @@ import type { ChatInputCommandInteraction } from "discord.js";
 import { logger } from "../logger.js";
 import { channelMessage, editResponse, response } from "../ui/response.js";
 import { MODE_LABEL, type Mode } from "./ids.js";
-import { beginRun, type ActiveRun } from "./registry.js";
+import { activeRun, beginRun, type ActiveRun } from "./registry.js";
 import { applyNickname, memberFetchRetryDelay } from "./runner.js";
 import { cancelAllExpiry, cancelExpiry, scheduleExpiry } from "./scheduler.js";
 import { clearAllStates, clearState, setState } from "./store.js";
@@ -105,14 +105,19 @@ export async function runNicknameChange(
   const label = MODE_LABEL[options.mode];
 
   const wholeServer = options.targetIds.length === 0;
+
+  // 돌던 작업이 있으면 멈출 때까지 기다려야 하는데, 디스코드는 3초 안에 답하라고 한다.
+  // 그때만 「받았다」 고 먼저 답해 둔다.
+  if (wholeServer && activeRun(guild.id) !== undefined) await interaction.deferReply({ flags: ["Ephemeral"] });
+
   const run: ActiveRun | null = wholeServer
     ? await beginRun(guild.id, options.mode, interaction.user.id)
     : null;
 
   try {
-    // deferReply 가 아니라 바로 답한다 — 컨테이너(Components V2) 속성은
-    // 메시지를 만들 때 정해지고 나중에 바꿀 수 없기 때문이다.
-    await interaction.reply(response(preparingView(view, run)));
+    const preparing = preparingView(view, run);
+    if (interaction.deferred) await interaction.editReply(editResponse(preparing));
+    else await interaction.reply(response(preparing));
 
     // 만료 알림을 이 메시지에 답장으로 달기 위해 id 를 챙겨 둔다.
     // 못 가져와도 작업 자체는 계속한다 — 그때는 채널에 그냥 남긴다.

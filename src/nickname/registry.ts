@@ -54,15 +54,16 @@ class Run implements ActiveRun {
 
 /**
  * 새 작업을 등록한다. 돌고 있던 작업이 있으면 취소하고 멈출 때까지 기다린다.
+ *
+ * 기다린 뒤에 **다시 본다.** 하나가 도는 동안 둘이 더 들어오면 그 둘이 함께 깨어난다.
+ * 한 번만 보면 둘 다 시작해서 같은 사람의 별명을 번갈아 바꾼다.
  */
 export async function beginRun(
   guildId: string,
   mode: Mode,
   startedBy: string,
 ): Promise<ActiveRun> {
-  const previous = runs.get(guildId);
-
-  if (previous !== undefined) {
+  for (let previous = runs.get(guildId); previous !== undefined; previous = runs.get(guildId)) {
     previous.cancelled = true;
     previous.cancelledBy = startedBy;
     previous.supersededBy = mode;
